@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visor - Atención Bodega</title>
+  <link rel="icon" href="icon-192.png">
+  <script>
+// =====================================================
+//  CONFIGURACIÓN: pegue aquí la URL /exec de su Apps Script
+// =====================================================
+const API_URL = 'https://script.google.com/macros/s/AKfycbzYnPsYVCnWcF_0NZHIQjAd4ohActiFA5jP99BMhXrXSLBrV-N9Crehbv-LPtBFsNcspw/exec';
+
+// Llama al Apps Script y devuelve la respuesta
+async function api(accion, datos) {
+  const cuerpo = Object.assign({ accion: accion }, datos || {});
+  const resp = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(cuerpo)
+  });
+  return resp.json();
+}
+
+// Guardar / leer datos en el teléfono sin que falle si el navegador lo bloquea
+const memoriaLocal = {};
+function guardar(clave, valor) {
+  memoriaLocal[clave] = valor;
+  try { localStorage.setItem(clave, JSON.stringify(valor)); } catch (e) {}
+}
+function leer(clave) {
+  try {
+    const v = localStorage.getItem(clave);
+    if (v !== null) return JSON.parse(v);
+  } catch (e) {}
+  return memoriaLocal[clave] === undefined ? null : memoriaLocal[clave];
+}
+function borrar(clave) {
+  delete memoriaLocal[clave];
+  try { localStorage.removeItem(clave); } catch (e) {}
+}
+
+function esc(t) {
+  return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function vibrar(patron) { try { if (navigator.vibrate) navigator.vibrate(patron); } catch (e) {} }
+
+function sonar(frecuencia, duracion) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = frecuencia || 1000;
+    o.connect(g); g.connect(ctx.destination); g.gain.value = 0.2;
+    o.start(); o.stop(ctx.currentTime + (duracion || 0.15));
+  } catch (e) {}
+}
+
+  </script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+    html, body { margin: 0; height: 100%; background: #0b1220; color: #fff; overflow: hidden; }
+    body { display: flex; flex-direction: column; cursor: default; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 1.2vh 2vw;
+             background: #1f4e78; }
+    header h1 { margin: 0; font-size: 3.4vh; letter-spacing: .1vw; }
+    header .bod { font-size: 2.4vh; opacity: .9; }
+    #reloj { font-size: 4vh; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .columnas { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5vw; padding: 1.5vh 1.5vw; min-height: 0; }
+    .col { display: flex; flex-direction: column; min-height: 0; }
+    .col h2 { margin: 0 0 1.2vh; font-size: 3.6vh; text-align: center; padding: 1vh; border-radius: 1vh; letter-spacing: .15vw; }
+    .col.espera h2 { background: #0d6efd; }
+    .col.atencion h2 { background: #198754; }
+    .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(17vw, 1fr));
+            grid-auto-rows: min-content; gap: 1.2vw; overflow: hidden; align-content: start; }
+    .tq { background: #151f33; border: .6vh solid #0d6efd; border-radius: 1.4vh; padding: 1.2vh 1vw;
+          text-align: center; animation: entra .5s ease; }
+    .tq.normal { border-color: #198754; background: #0f2a1d; }
+    .tq.noant { border-color: #dc3545; background: #2e1216; }
+    .tq .num { font-size: 8vh; font-weight: 900; line-height: 1; }
+    .tq .tec { font-size: 2.6vh; font-weight: 800; text-transform: uppercase; margin-top: .6vh;
+               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tq .un { font-size: 1.9vh; opacity: .75; }
+    .tq .tipo { display: inline-block; margin-top: .8vh; padding: .3vh .8vw; border-radius: .8vh; font-size: 1.8vh; font-weight: 800; }
+    .tq.normal .tipo { background: #198754; } .tq.noant .tipo { background: #dc3545; }
+    .tq .ali { font-size: 1.9vh; opacity: .85; margin-top: .5vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tq .tiempo { font-size: 4.2vh; font-weight: 800; margin-top: .8vh; font-variant-numeric: tabular-nums; }
+    .vacio { grid-column: 1 / -1; text-align: center; opacity: .4; font-size: 3vh; margin-top: 6vh; }
+    .mas { grid-column: 1 / -1; text-align: center; font-size: 2.4vh; opacity: .8; }
+    #estado { position: fixed; bottom: .8vh; right: 1vw; font-size: 1.6vh; opacity: .5; }
+    #pantallaCompleta { position: fixed; bottom: .8vh; left: 1vw; background: rgba(255,255,255,.12); color: #fff;
+                        border: 0; border-radius: .8vh; padding: .8vh 1vw; font-size: 1.6vh; cursor: pointer; }
+    #error { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+             font-size: 4vh; padding: 5vw; background: #0b1220; }
+    @keyframes entra { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @media (orientation: portrait) {
+      .columnas { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      .grid { grid-template-columns: repeat(auto-fill, minmax(28vw, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>ATENCIÓN BODEGA</h1><div class="bod" id="nombreBodega">Cargando…</div></div>
+    <div id="reloj"></div>
+  </header>
+  <div class="columnas">
+    <div class="col espera"><h2>EN ESPERA</h2><div class="grid" id="gEspera"></div></div>
+    <div class="col atencion"><h2>EN ATENCIÓN</h2><div class="grid" id="gAtencion"></div></div>
+  </div>
+  <button id="pantallaCompleta" onclick="completa()">⛶ Pantalla completa</button>
+  <div id="estado"></div>
+  <div id="error"></div>
+
+  <script>
+    const BODEGA = new URLSearchParams(location.search).get('b') || '';
+    let lista = [];
+    let desfase = 0;              // diferencia entre el reloj del servidor y el de la pantalla
+    let ultimaOk = 0;
+    const MAX = 12;               // máximo de tarjetas por columna
+
+    function dosDig(n) { return String(n).padStart(2, '0'); }
+    function contador(ms) {
+      const s = Math.max(0, Math.floor(ms / 1000));
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), seg = s % 60;
+      return (h ? h + ':' + dosDig(m) : dosDig(m)) + ':' + dosDig(seg);
+    }
+
+    function pintar() {
+      const espera = lista.filter(t => t.estado === 'EN ESPERA').sort((a, b) => a.solicitado - b.solicitado);
+      const atencion = lista.filter(t => t.estado === 'ATENDIENDO').sort((a, b) => a.atencion - b.atencion);
+      dibujar('gEspera', espera, 'Sin tiquetes en espera');
+      dibujar('gAtencion', atencion, 'Nadie en atención');
+      tic();
+    }
+
+    function dibujar(id, items, textoVacio) {
+      const g = document.getElementById(id);
+      if (!items.length) { g.innerHTML = '<div class="vacio">' + textoVacio + '</div>'; return; }
+      const visibles = items.slice(0, MAX);
+      g.innerHTML = visibles.map(t => {
+        const clase = t.estado === 'ATENDIENDO' ? (t.tipo === 'No Anticipado' ? 'noant' : t.tipo === 'Normal' ? 'normal' : '') : '';
+        const desde = t.estado === 'ATENDIENDO' ? t.atencion : t.solicitado;
+        return '<div class="tq ' + clase + '">' +
+          '<div class="num">' + esc(t.numero) + '</div>' +
+          '<div class="tec">' + esc(t.tecnico) + '</div>' +
+          '<div class="un">UN: ' + esc(t.unidad) + '</div>' +
+          (t.estado === 'ATENDIENDO'
+            ? (t.tipo ? '<div class="tipo">' + esc(t.tipo.toUpperCase()) + '</div>' : '') +
+              '<div class="ali">Atiende: ' + esc(t.alistador) + '</div>'
+            : '') +
+          '<div class="tiempo" data-desde="' + desde + '">00:00</div>' +
+        '</div>';
+      }).join('') + (items.length > MAX ? '<div class="mas">+ ' + (items.length - MAX) + ' más</div>' : '');
+    }
+
+    // Actualiza los contadores y el reloj cada segundo (sin llamar al servidor)
+    function tic() {
+      const ahora = Date.now() + desfase;
+      document.querySelectorAll('.tiempo').forEach(el => {
+        const d = Number(el.dataset.desde);
+        el.textContent = d ? contador(ahora - d) : '--:--';
+      });
+      document.getElementById('reloj').textContent =
+        new Date(ahora).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const seg = Math.round((Date.now() - ultimaOk) / 1000);
+      document.getElementById('estado').textContent = ultimaOk && seg > 20 ? '⚠ Sin conexión hace ' + seg + ' s' : '';
+    }
+    setInterval(tic, 1000);
+
+    async function cargar() {
+      try {
+        const r = await api('visor', { bodega: BODEGA });
+        if (!r.ok) { mostrarError(r.error); return; }
+        document.getElementById('error').style.display = 'none';
+        document.getElementById('nombreBodega').textContent = r.bodega;
+        document.title = 'Visor - ' + r.bodega;
+        desfase = r.ahora - Date.now();
+        ultimaOk = Date.now();
+        // Solo vuelve a dibujar si algo cambió (evita parpadeos)
+        const nueva = JSON.stringify(r.lista);
+        if (nueva !== JSON.stringify(lista)) { lista = r.lista; pintar(); }
+      } catch (e) { /* sin internet: reintenta */ }
+      finally { setTimeout(cargar, 5000); }
+    }
+
+    function mostrarError(txt) {
+      const e = document.getElementById('error');
+      e.textContent = '⚠ ' + txt; e.style.display = 'flex';
+    }
+
+    function completa() {
+      const el = document.documentElement;
+      (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el);
+    }
+    document.addEventListener('fullscreenchange', () => {
+      document.getElementById('pantallaCompleta').style.display = document.fullscreenElement ? 'none' : '';
+    });
+
+    // Evita que la pantalla se apague
+    async function mantenerEncendida() {
+      try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {}
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') mantenerEncendida(); });
+
+    if (!BODEGA) mostrarError('Falta la bodega en el link. Abra el visor desde la pestaña Bodegas.');
+    else { pintar(); cargar(); mantenerEncendida(); }
+  </script>
+</body>
+</html>

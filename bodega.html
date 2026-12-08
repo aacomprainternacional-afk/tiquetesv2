@@ -622,7 +622,8 @@ function sonar(frecuencia, duracion) {
           r.lista.map((b, i) => `<tr><td>${esc(b.id)}</td><td>${esc(b.nombre)}</td>
             <td>${b.activa ? '<span class="badge b-verde">Activa</span>' : '<span class="badge b-gris">Inactiva</span>'}</td>
             <td style="white-space:nowrap"><button class="btn chico" onclick="editarBodega(${i})">Editar</button>
-            <button class="btn chico verde" onclick="verQr(${i})">Ver QR</button></td></tr>`).join('') + '</tbody></table>';
+            <button class="btn chico verde" onclick="verQr(${i})">Ver QR</button>
+            <button class="btn chico negro" onclick="abrirVisor(${i})">Visor</button></td></tr>`).join('') + '</tbody></table>';
       } catch (e) {}
     }
     function editarBodega(i) {
@@ -646,6 +647,9 @@ function sonar(frecuencia, duracion) {
         cargarBodegas();
       } catch (e) { if (e.message !== 'sesion') { msg.className = 'error'; msg.textContent = 'Sin conexión.'; } }
       finally { cargando(false); }
+    }
+    function abrirVisor(i) {
+      window.open(new URL('visor.html?b=' + encodeURIComponent(bodegasCache[i].id), location.href).href, '_blank');
     }
     let qrActual = null;
     function verQr(i) {
