@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Atención Bodega - Técnico</title>
+  <meta name="theme-color" content="#1f4e78">
+  <link rel="icon" href="icon-192.png">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+// =====================================================
+//  CONFIGURACIÓN: pegue aquí la URL /exec de su Apps Script
+// =====================================================
+const API_URL = 'https://script.google.com/macros/s/AKfycbzYnPsYVCnWcF_0NZHIQjAd4ohActiFA5jP99BMhXrXSLBrV-N9Crehbv-LPtBFsNcspw/exec';
+
+// Llama al Apps Script y devuelve la respuesta
+async function api(accion, datos) {
+  const cuerpo = Object.assign({ accion: accion }, datos || {});
+  const resp = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(cuerpo)
+  });
+  return resp.json();
+}
+
+// Guardar / leer datos en el teléfono sin que falle si el navegador lo bloquea
+const memoriaLocal = {};
+function guardar(clave, valor) {
+  memoriaLocal[clave] = valor;
+  try { localStorage.setItem(clave, JSON.stringify(valor)); } catch (e) {}
+}
+function leer(clave) {
+  try {
+    const v = localStorage.getItem(clave);
+    if (v !== null) return JSON.parse(v);
+  } catch (e) {}
+  return memoriaLocal[clave] === undefined ? null : memoriaLocal[clave];
+}
+function borrar(clave) {
+  delete memoriaLocal[clave];
+  try { localStorage.removeItem(clave); } catch (e) {}
+}
+
+function esc(t) {
+  return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function vibrar(patron) { try { if (navigator.vibrate) navigator.vibrate(patron); } catch (e) {} }
+
+function sonar(frecuencia, duracion) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = frecuencia || 1000;
+    o.connect(g); g.connect(ctx.destination); g.gain.value = 0.2;
+    o.start(); o.stop(ctx.currentTime + (duracion || 0.15));
+  } catch (e) {}
+}
+
+  </script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+    body { margin: 0; background: #f0f2f5; color: #1c1e21; min-height: 100vh; }
+    header { background: #1f4e78; color: #fff; text-align: center; padding: 16px 12px; }
+    header h1 { margin: 0; font-size: 22px; letter-spacing: .5px; }
+    header div { font-size: 15px; opacity: .9; margin-top: 4px; }
+    main { padding: 18px; max-width: 460px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 16px; padding: 22px; text-align: center;
+            box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+    .btn { display: block; width: 100%; border: 0; border-radius: 14px; padding: 22px;
+           font-size: 22px; font-weight: 800; color: #fff; background: #1f4e78; cursor: pointer;
+           box-shadow: 0 4px 10px rgba(0,0,0,.15); }
+    .btn:active { transform: scale(.98); }
+    .btn:disabled { opacity: .5; }
+    .btn.gris { background: #6c757d; font-size: 18px; padding: 15px; }
+    .btn-grande { min-height: 180px; font-size: 28px; }
+    label { display: block; text-align: left; font-weight: 800; color: #1f4e78; margin: 14px 0 6px; font-size: 14px; }
+    input { width: 100%; padding: 15px; font-size: 20px; border: 2.5px solid #1f4e78; border-radius: 10px; outline: none; }
+    .error { color: #dc3545; font-weight: bold; min-height: 22px; margin: 12px 0; }
+    .sub { color: #666; font-size: 15px; }
+    .oculto { display: none !important; }
+
+    /* Tiquete */
+    #tiquete { border: 8px solid #6c757d; transition: border-color .3s; padding: 0; overflow: hidden; }
+    #banda { background: #6c757d; color: #fff; padding: 16px 10px; font-size: 24px; font-weight: 900;
+             letter-spacing: 1px; transition: background .3s; }
+    #banda small { display: block; font-size: 16px; font-weight: 600; letter-spacing: 0; margin-top: 4px; }
+    .cuerpo { padding: 18px; }
+    .numero { font-size: 76px; font-weight: 900; line-height: 1; margin: 6px 0; }
+    .nombre { font-size: 22px; font-weight: 800; text-transform: uppercase; word-break: break-word; }
+    .un { font-size: 17px; color: #444; margin-top: 4px; }
+    #qr { display: flex; justify-content: center; margin: 16px 0 8px; }
+    #qr img, #qr canvas { width: 240px !important; height: 240px !important; }
+    #atendidoPor { font-size: 20px; font-weight: 700; margin-top: 14px; }
+
+    /* Estados */
+    .espera #banda { background: #1f4e78; } .espera { border-color: #1f4e78 !important; }
+    .atendiendo #banda { background: #0d6efd; } .atendiendo { border-color: #0d6efd !important; }
+    .normal #banda { background: #198754; } .normal { border-color: #198754 !important; }
+    .noant #banda { background: #dc3545; } .noant { border-color: #dc3545 !important; }
+
+    /* Orden lista: pantalla completa */
+    #lista { position: fixed; inset: 0; background: #198754; color: #fff; display: flex;
+             flex-direction: column; align-items: center; justify-content: center; text-align: center;
+             padding: 24px; z-index: 50; }
+    #lista.noant { background: #dc3545; }
+    #lista.manual { background: #664d03; }
+    #lista .check { font-size: 110px; line-height: 1; }
+    #lista h2 { font-size: 40px; margin: 10px 0; }
+    #lista p { font-size: 20px; margin: 4px 0; }
+    #lista .btn { background: #fff; color: #1f4e78; margin-top: 30px; max-width: 360px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ATENCIÓN BODEGA</h1>
+    <div id="nombreBodega">Cargando…</div>
+  </header>
+
+  <main>
+    <!-- Mensaje de error general -->
+    <div id="vistaError" class="card oculto">
+      <h2>⚠</h2>
+      <p id="textoError" class="sub"></p>
+    </div>
+
+    <!-- 1. Inicio -->
+    <div id="vistaInicio" class="oculto">
+      <button class="btn btn-grande" onclick="abrirFormulario()">SOLICITAR<br>TIQUETE</button>
+    </div>
+
+    <!-- 2. Formulario -->
+    <div id="vistaForm" class="card oculto">
+      <h2 style="margin-top:0">Sus datos</h2>
+      <label for="inNombre">Nombre</label>
+      <input id="inNombre" list="listaTec" maxlength="60" autocomplete="off" placeholder="Nombre y apellido">
+      <datalist id="listaTec"></datalist>
+      <label for="inUnidad">Unidad de negocio (UN)</label>
+      <input id="inUnidad" list="listaUn" maxlength="30" autocomplete="off" placeholder="Ej.: PVT" style="text-transform:uppercase">
+      <datalist id="listaUn"></datalist>
+      <div id="errorForm" class="error"></div>
+      <button id="btnOk" class="btn" onclick="enviarSolicitud()">OK</button>
+      <button class="btn gris" style="margin-top:12px" onclick="mostrar('vistaInicio')">Cancelar</button>
+    </div>
+
+    <!-- 3. Tiquete -->
+    <div id="vistaTiquete" class="oculto">
+      <div id="tiquete" class="card espera">
+        <div id="banda">EN ESPERA<small>Muestre este código al alistador</small></div>
+        <div class="cuerpo">
+          <div class="sub">Tiquete</div>
+          <div class="numero" id="tNumero">000</div>
+          <div class="nombre" id="tNombre"></div>
+          <div class="un" id="tUn"></div>
+          <div id="qr"></div>
+          <div class="sub" id="tHora"></div>
+          <div id="atendidoPor" class="oculto"></div>
+        </div>
+      </div>
+      <p class="sub" style="text-align:center; margin-top:14px">Deje esta pantalla abierta. Cambia sola cuando lo atiendan.</p>
+    </div>
+  </main>
+
+  <!-- 4. Orden lista -->
+  <div id="lista" class="oculto">
+    <div class="check">✔</div>
+    <h2 id="listaTitulo">ORDEN LISTA</h2>
+    <p id="listaNombre"></p>
+    <p id="listaDetalle"></p>
+    <button class="btn" onclick="nuevoTiquete()">SOLICITAR OTRO TIQUETE</button>
+  </div>
+
+  <script>
+    const BODEGA = new URLSearchParams(location.search).get('b') || '';
+    const CLAVE_TIQ = 'tiq_' + BODEGA;
+    let tiquete = null;          // { codigo, token, numero, tecnico, unidad, horaSolicitado }
+    let ultimoEstado = '';
+    let ultimoTipo = '';
+    let reloj = null;
+    let bloqueoPantalla = null;
+
+    function mostrar(id) {
+      ['vistaError', 'vistaInicio', 'vistaForm', 'vistaTiquete'].forEach(v =>
+        document.getElementById(v).classList.toggle('oculto', v !== id));
+    }
+    function error(txt) { document.getElementById('textoError').textContent = txt; mostrar('vistaError'); }
+
+    // ---------- Arranque ----------
+    async function iniciar() {
+      if (!BODEGA) { document.getElementById('nombreBodega').textContent = ''; error('Escanee el código QR de la bodega para entrar.'); return; }
+      tiquete = leer(CLAVE_TIQ);
+      if (tiquete) { pintarTiquete(); }          // muestra su tiquete de una vez
+      try {
+        const r = await api('infoBodega', { bodega: BODEGA });
+        if (!r.ok) { document.getElementById('nombreBodega').textContent = ''; error(r.error); return; }
+        document.getElementById('nombreBodega').textContent = r.nombre;
+        document.title = 'Tiquete - ' + r.nombre;
+      } catch (e) {
+        document.getElementById('nombreBodega').textContent = 'Sin conexión';
+      }
+      if (tiquete) consultar(); else mostrar('vistaInicio');
+      cargarSugerencias();
+    }
+
+    async function cargarSugerencias() {
+      try {
+        const r = await api('sugerencias');
+        if (!r.ok) return;
+        document.getElementById('listaTec').innerHTML = r.tecnicos.map(n => '<option value="' + esc(n) + '">').join('');
+        document.getElementById('listaUn').innerHTML = r.unidades.map(n => '<option value="' + esc(n) + '">').join('');
+      } catch (e) {}
+    }
+
+    // ---------- Solicitar ----------
+    function abrirFormulario() {
+      document.getElementById('inNombre').value = leer('tec_nombre') || '';
+      document.getElementById('inUnidad').value = leer('tec_unidad') || '';
+      document.getElementById('errorForm').textContent = '';
+      mostrar('vistaForm');
+      setTimeout(() => document.getElementById(leer('tec_nombre') ? 'btnOk' : 'inNombre').focus(), 100);
+    }
+
+    async function enviarSolicitud() {
+      const nombre = document.getElementById('inNombre').value.trim();
+      const unidad = document.getElementById('inUnidad').value.trim().toUpperCase();
+      const err = document.getElementById('errorForm');
+      if (!nombre) { err.textContent = 'Escriba su nombre.'; return; }
+      if (!unidad) { err.textContent = 'Escriba la unidad (UN).'; return; }
+      const btn = document.getElementById('btnOk');
+      btn.disabled = true; btn.textContent = 'Generando…';
+      try {
+        const r = await api('solicitar', { bodega: BODEGA, tecnico: nombre, unidad: unidad });
+        if (!r.ok) { err.textContent = r.error; return; }
+        guardar('tec_nombre', nombre);
+        guardar('tec_unidad', unidad);
+        tiquete = { codigo: r.codigo, token: r.token, numero: r.numero, tecnico: r.tecnico,
+                    unidad: r.unidad, horaSolicitado: r.horaSolicitado };
+        guardar(CLAVE_TIQ, tiquete);
+        ultimoEstado = ''; ultimoTipo = '';
+        pintarTiquete();
+        aplicarEstado({ estado: 'EN ESPERA' });
+        vibrar(100);
+        programar();
+      } catch (e) {
+        err.textContent = 'Sin conexión. Revise el internet e intente de nuevo.';
+      } finally {
+        btn.disabled = false; btn.textContent = 'OK';
+      }
+    }
+
+    // ---------- Mostrar tiquete ----------
+    function pintarTiquete() {
+      document.getElementById('tNumero').textContent = tiquete.numero;
+      document.getElementById('tNombre').textContent = tiquete.tecnico;
+      document.getElementById('tUn').textContent = 'UN: ' + tiquete.unidad;
+      document.getElementById('tHora').textContent = 'Solicitado: ' + (tiquete.horaSolicitado || '');
+      const qr = document.getElementById('qr');
+      qr.innerHTML = '';
+      new QRCode(qr, { text: tiquete.codigo, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M });
+      mostrar('vistaTiquete');
+      mantenerPantalla();
+    }
+
+    function aplicarEstado(r) {
+      const caja = document.getElementById('tiquete');
+      const banda = document.getElementById('banda');
+      const por = document.getElementById('atendidoPor');
+      const qr = document.getElementById('qr');
+
+      if (r.estado === 'EN ESPERA') {
+        caja.className = 'card espera';
+        banda.innerHTML = 'EN ESPERA<small>Muestre este código al alistador</small>';
+        por.classList.add('oculto');
+        qr.classList.remove('oculto');
+      } else if (r.estado === 'ATENDIENDO') {
+        const clase = r.tipo === 'Normal' ? 'normal' : r.tipo === 'No Anticipado' ? 'noant' : 'atendiendo';
+        caja.className = 'card ' + clase;
+        banda.innerHTML = 'ATENDIENDO' + (r.tipo ? '<small>' + esc(r.tipo.toUpperCase()) + '</small>' : '');
+        por.textContent = 'Atendido por ' + (r.alistador || '');
+        por.classList.remove('oculto');
+        qr.classList.add('oculto');
+        if (ultimoEstado !== 'ATENDIENDO') { vibrar([200, 100, 200]); sonar(900, .2); }
+        else if (r.tipo && r.tipo !== ultimoTipo) { vibrar(150); }
+      } else if (r.estado === 'CERRADO' || r.estado === 'CERRADO MANUALMENTE') {
+        const pantalla = document.getElementById('lista');
+        const manual = r.estado !== 'CERRADO';
+        pantalla.className = manual ? 'manual' : (r.tipo === 'No Anticipado' ? 'noant' : '');
+        document.getElementById('listaTitulo').textContent = manual ? 'TIQUETE CERRADO' : 'ORDEN LISTA';
+        document.getElementById('listaNombre').textContent = r.tecnico + ' · Tiquete #' + r.numero;
+        document.getElementById('listaDetalle').textContent = manual
+          ? 'Cerrado por el supervisor.'
+          : 'Entregada por ' + (r.alistador || '') + (r.horaCerrado ? ' · ' + r.horaCerrado : '');
+        if (ultimoEstado && ultimoEstado !== r.estado) { vibrar([300, 120, 300, 120, 300]); sonar(1200, .35); }
+        detener();
+      }
+      ultimoEstado = r.estado;
+      ultimoTipo = r.tipo || '';
+    }
+
+    // ---------- Preguntar estado cada 4 segundos ----------
+    async function consultar() {
+      if (!tiquete) return;
+      try {
+        const r = await api('estado', { codigo: tiquete.codigo, token: tiquete.token });
+        if (!r.ok) {
+          if (/no encontrado|no válido/i.test(r.error)) { borrar(CLAVE_TIQ); tiquete = null; detener(); mostrar('vistaInicio'); }
+          return;
+        }
+        aplicarEstado(r);
+        if (r.estado === 'EN ESPERA' || r.estado === 'ATENDIENDO') programar();
+      } catch (e) {
+        programar();   // sin internet: sigue intentando
+      }
+    }
+    function programar() { clearTimeout(reloj); reloj = setTimeout(consultar, 4000); }
+    function detener() {
+      clearTimeout(reloj); reloj = null;
+      document.getElementById('lista').classList.remove('oculto');
+      soltarPantalla();
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && tiquete && reloj) { clearTimeout(reloj); consultar(); mantenerPantalla(); }
+    });
+
+    function nuevoTiquete() {
+      borrar(CLAVE_TIQ);
+      tiquete = null; ultimoEstado = ''; ultimoTipo = '';
+      document.getElementById('lista').className = 'oculto';
+      abrirFormulario();
+    }
+
+    // Evita que la pantalla se apague mientras espera
+    async function mantenerPantalla() {
+      try { if ('wakeLock' in navigator && !bloqueoPantalla) bloqueoPantalla = await navigator.wakeLock.request('screen');
+            if (bloqueoPantalla) bloqueoPantalla.addEventListener('release', () => { bloqueoPantalla = null; }); } catch (e) {}
+    }
+    function soltarPantalla() { try { if (bloqueoPantalla) bloqueoPantalla.release(); } catch (e) {} bloqueoPantalla = null; }
+
+    document.getElementById('inNombre').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('inUnidad').focus(); });
+    document.getElementById('inUnidad').addEventListener('keydown', e => { if (e.key === 'Enter') enviarSolicitud(); });
+
+    iniciar();
+  </script>
+</body>
+</html>

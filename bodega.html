@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Bodega - Alistador</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1f4e78">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bodega">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+  <script>
+// =====================================================
+//  CONFIGURACIÓN: pegue aquí la URL /exec de su Apps Script
+// =====================================================
+const API_URL = 'https://script.google.com/macros/s/AKfycbzYnPsYVCnWcF_0NZHIQjAd4ohActiFA5jP99BMhXrXSLBrV-N9Crehbv-LPtBFsNcspw/exec';
+
+// Llama al Apps Script y devuelve la respuesta
+async function api(accion, datos) {
+  const cuerpo = Object.assign({ accion: accion }, datos || {});
+  const resp = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(cuerpo)
+  });
+  return resp.json();
+}
+
+// Guardar / leer datos en el teléfono sin que falle si el navegador lo bloquea
+const memoriaLocal = {};
+function guardar(clave, valor) {
+  memoriaLocal[clave] = valor;
+  try { localStorage.setItem(clave, JSON.stringify(valor)); } catch (e) {}
+}
+function leer(clave) {
+  try {
+    const v = localStorage.getItem(clave);
+    if (v !== null) return JSON.parse(v);
+  } catch (e) {}
+  return memoriaLocal[clave] === undefined ? null : memoriaLocal[clave];
+}
+function borrar(clave) {
+  delete memoriaLocal[clave];
+  try { localStorage.removeItem(clave); } catch (e) {}
+}
+
+function esc(t) {
+  return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function vibrar(patron) { try { if (navigator.vibrate) navigator.vibrate(patron); } catch (e) {} }
+
+function sonar(frecuencia, duracion) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = frecuencia || 1000;
+    o.connect(g); g.connect(ctx.destination); g.gain.value = 0.2;
+    o.start(); o.stop(ctx.currentTime + (duracion || 0.15));
+  } catch (e) {}
+}
+
+  </script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+    body { margin: 0; background: #f0f2f5; color: #1c1e21; min-height: 100vh; }
+    header { background: #1f4e78; color: #fff; padding: 12px 16px; display: flex; align-items: center;
+             justify-content: space-between; gap: 10px; }
+    header .t { font-weight: 800; font-size: 18px; }
+    header .u { font-size: 13px; opacity: .9; }
+    header button { background: rgba(255,255,255,.15); color: #fff; border: 0; border-radius: 8px;
+                    padding: 8px 12px; font-weight: 700; cursor: pointer; }
+    nav { display: flex; overflow-x: auto; background: #fff; border-bottom: 1px solid #ddd; }
+    nav button { flex: 1; min-width: 92px; border: 0; background: none; padding: 13px 8px; font-size: 14px;
+                 font-weight: 700; color: #555; border-bottom: 3px solid transparent; cursor: pointer; }
+    nav button.activo { color: #1f4e78; border-bottom-color: #1f4e78; }
+    main { padding: 16px; max-width: 900px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 14px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,.08); margin-bottom: 16px; }
+    .centro { text-align: center; }
+    .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 18px; font-size: 20px;
+           font-weight: 800; color: #fff; background: #1f4e78; cursor: pointer; box-shadow: 0 3px 8px rgba(0,0,0,.12); }
+    .btn:active { transform: scale(.98); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn.gris { background: #6c757d; font-size: 16px; padding: 13px; }
+    .btn.verde { background: #198754; } .btn.rojo { background: #dc3545; } .btn.negro { background: #212529; }
+    .btn.chico { display: inline-block; width: auto; font-size: 13px; padding: 8px 12px; box-shadow: none; }
+    .btn-escanear { min-height: 170px; font-size: 26px; }
+    label { display: block; font-weight: 800; color: #1f4e78; margin: 12px 0 5px; font-size: 13px; }
+    input, select, textarea { width: 100%; padding: 13px; font-size: 18px; border: 2px solid #cbd5e1;
+                              border-radius: 10px; outline: none; background: #fff; }
+    input:focus, select:focus, textarea:focus { border-color: #1f4e78; }
+    .pin { font-size: 30px; letter-spacing: 14px; text-align: center; }
+    .error { color: #dc3545; font-weight: bold; min-height: 20px; margin: 10px 0; }
+    .ok-msg { color: #198754; font-weight: bold; min-height: 20px; margin: 10px 0; }
+    .sub { color: #666; font-size: 14px; }
+    .oculto { display: none !important; }
+    #reader { width: 100%; max-width: 420px; margin: 0 auto 12px; border-radius: 12px; overflow: hidden; background: #000; }
+
+    /* Orden en curso */
+    #orden { border: 8px solid #0d6efd; padding: 0; overflow: hidden; }
+    #orden.normal { border-color: #198754; } #orden.noant { border-color: #dc3545; }
+    #ordenBanda { background: #0d6efd; color: #fff; text-align: center; padding: 12px; font-weight: 900; font-size: 18px; }
+    #orden.normal #ordenBanda { background: #198754; } #orden.noant #ordenBanda { background: #dc3545; }
+    #orden .cuerpo { padding: 18px; text-align: center; }
+    .tecnico-grande { font-size: 30px; font-weight: 900; text-transform: uppercase; word-break: break-word; margin: 6px 0; }
+    .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
+    .tipo-btn { min-height: 110px; font-size: 20px; opacity: .55; }
+    .tipo-btn.sel { opacity: 1; outline: 5px solid #ffc107; outline-offset: 2px; }
+
+    /* Tablas */
+    .tabla-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 9px 7px; border-bottom: 1px solid #e5e7eb; text-align: center; }
+    th { background: #f8f9fa; }
+    .badge { padding: 3px 8px; border-radius: 6px; color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .b-verde { background: #198754; } .b-rojo { background: #dc3545; } .b-azul { background: #0d6efd; }
+    .b-gris { background: #6c757d; } .b-amarillo { background: #ffc107; color: #333; }
+    .atrasado { background: #dc3545; color: #fff; padding: 3px 8px; border-radius: 6px; font-weight: 700; }
+    .fila-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+    @media (max-width: 600px) { .fila-form { grid-template-columns: 1fr; } }
+
+    /* Ventanas */
+    .modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center;
+             justify-content: center; padding: 18px; z-index: 100; }
+    .modal .caja { background: #fff; border-radius: 14px; padding: 22px; width: 100%; max-width: 440px; text-align: center; }
+    #qrBodega { display: flex; justify-content: center; margin: 14px 0; }
+    #cargando { position: fixed; inset: 0; background: rgba(255,255,255,.6); display: flex; align-items: center;
+                justify-content: center; z-index: 200; font-size: 20px; font-weight: 800; color: #1f4e78; }
+  </style>
+</head>
+<body>
+  <div id="cargando" class="oculto">Procesando…</div>
+
+  <!-- ===================== LOGIN ===================== -->
+  <div id="vistaLogin" class="oculto">
+    <header><div><div class="t">ATENCIÓN BODEGA</div><div class="u">Ingreso de personal</div></div></header>
+    <main style="max-width:440px">
+      <div class="card">
+        <label for="lgBodega">Bodega</label>
+        <select id="lgBodega"></select>
+        <label for="lgUsuario">Usuario</label>
+        <select id="lgUsuario"></select>
+        <label for="lgPin">Contraseña (4 números)</label>
+        <input id="lgPin" class="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+        <div id="lgError" class="error"></div>
+        <button id="lgBtn" class="btn" onclick="entrar()">ENTRAR</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================== APP ===================== -->
+  <div id="vistaApp" class="oculto">
+    <header>
+      <div><div class="t" id="hdNombre"></div><div class="u" id="hdBodega"></div></div>
+      <button onclick="salir()">Salir</button>
+    </header>
+    <nav id="menu" class="oculto">
+      <button data-p="alistar" class="activo">Alistar</button>
+      <button data-p="abiertos">Abiertos</button>
+      <button data-p="reporte">Reporte</button>
+      <button data-p="usuarios">Usuarios</button>
+      <button data-p="bodegas">Bodegas</button>
+    </nav>
+
+    <main>
+      <!-- ---------- ALISTAR ---------- -->
+      <section id="p-alistar">
+        <div id="sinOrden">
+          <div id="reader" class="oculto"></div>
+          <button id="btnEscanear" class="btn btn-escanear" onclick="abrirCamara()">📷 ESCANEAR<br>TIQUETE</button>
+          <button id="btnCancelarCam" class="btn gris oculto" onclick="cerrarCamara()">Cancelar</button>
+          <div id="alError" class="error centro"></div>
+          <div class="card" style="margin-top:10px">
+            <div class="sub">¿No lee la cámara? Digite el código que aparece en el tiquete del técnico:</div>
+            <div style="display:flex; gap:8px; margin-top:8px">
+              <input id="inCodigo" placeholder="B01-20261207-001" autocomplete="off" style="text-transform:uppercase">
+              <button class="btn chico" style="font-size:16px" onclick="atender(document.getElementById('inCodigo').value)">OK</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="conOrden" class="oculto">
+          <div id="orden" class="card">
+            <div id="ordenBanda">ALISTANDO ORDEN</div>
+            <div class="cuerpo">
+              <div class="sub">Alistando orden del técnico</div>
+              <div class="tecnico-grande" id="oTecnico"></div>
+              <div><b>Tiquete #<span id="oNumero"></span></b> · UN: <b id="oUnidad"></b></div>
+              <div class="sub" id="oHoras"></div>
+              <div class="sub" style="margin-top:14px; font-weight:700">Tipo de alisto:</div>
+              <div class="dos">
+                <button id="btnNormal" class="btn verde tipo-btn" onclick="elegirTipo('Normal')">NORMAL</button>
+                <button id="btnNoAnt" class="btn rojo tipo-btn" onclick="elegirTipo('No Anticipado')">NO<br>ANTICIPADO</button>
+              </div>
+              <button id="btnCerrar" class="btn negro" onclick="cerrarOrden()" disabled>✔ CERRAR ORDEN</button>
+              <div id="oError" class="error"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- ABIERTOS ---------- -->
+      <section id="p-abiertos" class="oculto">
+        <div class="card">
+          <div style="display:flex; gap:10px; align-items:end; flex-wrap:wrap">
+            <div style="flex:1; min-width:180px"><label>Bodega</label><select id="abBodega" onchange="cargarAbiertos()"></select></div>
+            <button class="btn chico" style="font-size:15px; padding:13px 16px" onclick="cargarAbiertos()">ACTUALIZAR</button>
+          </div>
+          <div id="abLista" class="tabla-wrap" style="margin-top:14px"></div>
+        </div>
+      </section>
+
+      <!-- ---------- REPORTE ---------- -->
+      <section id="p-reporte" class="oculto">
+        <div class="card">
+          <h3 style="margin-top:0">Reporte en Excel</h3>
+          <div class="fila-form">
+            <div><label>Desde</label><input type="date" id="rpDesde"></div>
+            <div><label>Hasta</label><input type="date" id="rpHasta"></div>
+          </div>
+          <label>Bodega</label><select id="rpBodega"></select>
+          <div id="rpMsg" class="error"></div>
+          <button id="rpBtn" class="btn" style="background:#0f766e" onclick="descargarReporte()">DESCARGAR REPORTE (.XLSX)</button>
+        </div>
+      </section>
+
+      <!-- ---------- USUARIOS ---------- -->
+      <section id="p-usuarios" class="oculto">
+        <div class="card">
+          <h3 style="margin-top:0" id="usTitulo">Nuevo usuario</h3>
+          <div class="fila-form">
+            <div><label>Usuario (para entrar)</label><input id="usUsuario" placeholder="jperez" autocomplete="off"></div>
+            <div><label>Nombre completo</label><input id="usNombre" placeholder="Juan Pérez" autocomplete="off"></div>
+            <div><label>Rol</label><select id="usRol"><option value="ALISTADOR">Alistador</option><option value="SUPERVISOR">Supervisor</option></select></div>
+            <div><label>Contraseña (4 números)</label><input id="usPin" type="password" inputmode="numeric" maxlength="4" placeholder="Vacío = no cambiar" autocomplete="new-password"></div>
+          </div>
+          <label style="display:flex; align-items:center; gap:8px; font-size:16px"><input type="checkbox" id="usActivo" checked style="width:22px; height:22px"> Activo</label>
+          <div id="usMsg" class="error"></div>
+          <div class="dos" style="margin:8px 0 0">
+            <button class="btn gris" onclick="limpiarUsuario()">Limpiar</button>
+            <button class="btn" onclick="guardarUsuario()">GUARDAR</button>
+          </div>
+        </div>
+        <div class="card"><div id="usLista" class="tabla-wrap"></div></div>
+      </section>
+
+      <!-- ---------- BODEGAS ---------- -->
+      <section id="p-bodegas" class="oculto">
+        <div class="card">
+          <h3 style="margin-top:0" id="boTitulo">Nueva bodega</h3>
+          <input type="hidden" id="boId">
+          <label>Nombre de la bodega</label><input id="boNombre" placeholder="Ej.: Bodega Pavas" autocomplete="off">
+          <label style="display:flex; align-items:center; gap:8px; font-size:16px"><input type="checkbox" id="boActiva" checked style="width:22px; height:22px"> Activa</label>
+          <div id="boMsg" class="error"></div>
+          <div class="dos" style="margin:8px 0 0">
+            <button class="btn gris" onclick="limpiarBodega()">Limpiar</button>
+            <button class="btn" onclick="guardarBodega()">GUARDAR</button>
+          </div>
+        </div>
+        <div class="card"><div id="boLista" class="tabla-wrap"></div></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Ventana: motivo de cierre manual -->
+  <div id="mdMotivo" class="modal oculto">
+    <div class="caja">
+      <span class="badge b-amarillo" style="font-size:14px">CIERRE MANUAL</span>
+      <h3 id="mdInfo"></h3>
+      <textarea id="mdTexto" rows="4" maxlength="300" placeholder="Motivo: tiquete duplicado, técnico se fue…"></textarea>
+      <div id="mdError" class="error"></div>
+      <div class="dos" style="margin:0">
+        <button class="btn gris" onclick="ocultar('mdMotivo')">Cancelar</button>
+        <button class="btn" onclick="confirmarManual()">CERRAR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ventana: QR de bodega -->
+  <div id="mdQr" class="modal oculto">
+    <div class="caja">
+      <h2 id="qrTitulo" style="margin:0"></h2>
+      <div class="sub">Escanee para solicitar tiquete</div>
+      <div id="qrBodega"></div>
+      <div class="sub" id="qrUrl" style="word-break:break-all; font-size:12px"></div>
+      <div class="dos">
+        <button class="btn gris" onclick="ocultar('mdQr')">Cerrar</button>
+        <button class="btn" onclick="imprimirQr()">IMPRIMIR</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let S = null;            // sesión: { sesion, usuario, nombre, rol, bodega, bodegaNombre }
+    let orden = null;        // orden en curso
+    let lector = null;
+    let leyendo = false;
+    let bodegasCache = [];
+    let usuariosCache = [];
+    let manualCodigo = null;
+    let relojAbiertos = null;
+
+    const $ = id => document.getElementById(id);
+    function mostrarEl(id) { $(id).classList.remove('oculto'); }
+    function ocultar(id) { $(id).classList.add('oculto'); }
+    function cargando(si) { $('cargando').classList.toggle('oculto', !si); }
+
+    // Llama al servidor; si la sesión venció, vuelve al login
+    async function llamar(accion, datos) {
+      const r = await api(accion, Object.assign({ sesion: S ? S.sesion : '' }, datos || {}));
+      if (!r.ok && /^SESION:/.test(r.error || '')) {
+        alertaSesion(r.error.replace('SESION: ', ''));
+        throw new Error('sesion');
+      }
+      return r;
+    }
+    function alertaSesion(txt) { borrar('b_sesion'); S = null; mostrarLogin(txt); }
+
+    // ===================== LOGIN =====================
+    async function mostrarLogin(msg) {
+      cerrarCamara();
+      ocultar('vistaApp'); mostrarEl('vistaLogin');
+      $('lgError').textContent = msg || '';
+      $('lgPin').value = '';
+      try {
+        const r = await api('listasLogin');
+        if (!r.ok) { $('lgError').textContent = r.error; return; }
+        $('lgBodega').innerHTML = r.bodegas.map(b => `<option value="${esc(b.id)}">${esc(b.nombre)}</option>`).join('');
+        $('lgUsuario').innerHTML = '<option value="">— Elija su usuario —</option>' +
+          r.usuarios.map(u => `<option value="${esc(u.usuario)}">${esc(u.nombre)}</option>`).join('');
+        const b = leer('b_bodega'), u = leer('b_usuario');
+        if (b && r.bodegas.some(x => x.id === b)) $('lgBodega').value = b;
+        if (u && r.usuarios.some(x => x.usuario === u)) $('lgUsuario').value = u;
+        setTimeout(() => ($('lgUsuario').value ? $('lgPin') : $('lgUsuario')).focus(), 100);
+      } catch (e) {
+        $('lgError').textContent = 'Sin conexión. Revise el internet y recargue.';
+      }
+    }
+
+    async function entrar() {
+      const bodega = $('lgBodega').value, usuario = $('lgUsuario').value, pin = $('lgPin').value;
+      if (!bodega || !usuario) { $('lgError').textContent = 'Elija bodega y usuario.'; return; }
+      if (!/^\d{4}$/.test(pin)) { $('lgError').textContent = 'La contraseña es de 4 números.'; return; }
+      $('lgBtn').disabled = true; $('lgError').textContent = '';
+      try {
+        const r = await api('login', { bodega, usuario, pin });
+        if (!r.ok) { $('lgError').textContent = r.error; $('lgPin').value = ''; return; }
+        S = r;
+        guardar('b_sesion', S); guardar('b_bodega', bodega); guardar('b_usuario', usuario);
+        abrirApp();
+      } catch (e) {
+        $('lgError').textContent = 'Sin conexión.';
+      } finally { $('lgBtn').disabled = false; }
+    }
+    $('lgPin').addEventListener('keyup', e => { if (e.key === 'Enter' || $('lgPin').value.length === 4) entrar(); });
+
+    function salir() {
+      if (orden && !confirm('Tiene una orden abierta. Podrá retomarla al volver a entrar. ¿Salir?')) return;
+      borrar('b_sesion'); S = null; orden = null; mostrarLogin();
+    }
+
+    // ===================== APP =====================
+    async function abrirApp() {
+      ocultar('vistaLogin'); mostrarEl('vistaApp');
+      $('hdNombre').textContent = S.nombre;
+      $('hdBodega').textContent = S.bodegaNombre + (S.rol === 'SUPERVISOR' ? ' · Supervisor' : '');
+      $('menu').classList.toggle('oculto', S.rol !== 'SUPERVISOR');
+      irA('alistar');
+      // ¿Tenía una orden abierta?
+      try {
+        const r = await llamar('miOrden');
+        if (r.ok) mostrarOrden(r.orden);
+      } catch (e) {}
+    }
+
+    document.querySelectorAll('#menu button').forEach(b => b.addEventListener('click', () => irA(b.dataset.p)));
+    function irA(p) {
+      document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('activo', b.dataset.p === p));
+      ['alistar', 'abiertos', 'reporte', 'usuarios', 'bodegas'].forEach(x => $('p-' + x).classList.toggle('oculto', x !== p));
+      if (p !== 'alistar') cerrarCamara();
+      clearInterval(relojAbiertos);
+      if (p === 'abiertos') { cargarBodegasSelect().then(cargarAbiertos); relojAbiertos = setInterval(cargarAbiertos, 30000); }
+      if (p === 'reporte') prepararReporte();
+      if (p === 'usuarios') cargarUsuarios();
+      if (p === 'bodegas') cargarBodegas();
+    }
+
+    // ===================== ALISTAR =====================
+    function abrirCamara() {
+      $('alError').textContent = '';
+      mostrarEl('reader'); ocultar('btnEscanear'); mostrarEl('btnCancelarCam');
+      leyendo = false;
+      lector = new Html5Qrcode('reader');
+      lector.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 250, height: 250 } }, codigo => {
+        if (leyendo) return;
+        leyendo = true;
+        vibrar(120); sonar(1200, .1);
+        cerrarCamara();
+        atender(codigo);
+      }).catch(err => {
+        cerrarCamara();
+        $('alError').textContent = 'No se pudo abrir la cámara. Revise el permiso de cámara del navegador.';
+      });
+    }
+    function cerrarCamara() {
+      if (lector) { const l = lector; lector = null; l.stop().catch(() => {}).finally(() => { try { l.clear(); } catch (e) {} }); }
+      ocultar('reader'); mostrarEl('btnEscanear'); ocultar('btnCancelarCam');
+    }
+
+    async function atender(codigo) {
+      codigo = String(codigo || '').trim().toUpperCase();
+      if (!codigo) return;
+      $('alError').textContent = '';
+      cargando(true);
+      try {
+        const r = await llamar('atender', { codigo });
+        if (!r.ok) { $('alError').textContent = '⚠ ' + r.error; vibrar([80, 60, 80]); return; }
+        $('inCodigo').value = '';
+        mostrarOrden(r);
+      } catch (e) {
+        if (e.message !== 'sesion') $('alError').textContent = 'Sin conexión. Intente de nuevo.';
+      } finally { cargando(false); }
+    }
+
+    function mostrarOrden(o) {
+      orden = o;
+      if (!o) { ocultar('conOrden'); mostrarEl('sinOrden'); return; }
+      ocultar('sinOrden'); mostrarEl('conOrden');
+      $('oTecnico').textContent = o.tecnico;
+      $('oNumero').textContent = o.numero;
+      $('oUnidad').textContent = o.unidad;
+      $('oHoras').textContent = 'Solicitado ' + o.horaSolicitado + (o.horaAtencion ? ' · Atención ' + o.horaAtencion : '');
+      $('oError').textContent = '';
+      const clase = o.tipo === 'Normal' ? 'normal' : o.tipo === 'No Anticipado' ? 'noant' : '';
+      $('orden').className = 'card ' + clase;
+      $('ordenBanda').textContent = o.tipo ? 'ALISTANDO · ' + o.tipo.toUpperCase() : 'ELIJA EL TIPO DE ALISTO';
+      $('btnNormal').classList.toggle('sel', o.tipo === 'Normal');
+      $('btnNoAnt').classList.toggle('sel', o.tipo === 'No Anticipado');
+      $('btnCerrar').disabled = !o.tipo;
+    }
+
+    async function elegirTipo(tipo) {
+      if (!orden) return;
+      cargando(true);
+      try {
+        const r = await llamar('elegirTipo', { codigo: orden.codigo, tipo });
+        if (!r.ok) { $('oError').textContent = r.error; return; }
+        mostrarOrden(r);
+      } catch (e) { if (e.message !== 'sesion') $('oError').textContent = 'Sin conexión.'; }
+      finally { cargando(false); }
+    }
+
+    async function cerrarOrden() {
+      if (!orden) return;
+      cargando(true);
+      try {
+        const r = await llamar('cerrar', { codigo: orden.codigo });
+        if (!r.ok) { $('oError').textContent = r.error; return; }
+        vibrar(200); sonar(1000, .2);
+        const msg = '✔ Orden #' + r.numero + ' de ' + r.tecnico + ' cerrada (' + r.alisto + ' min de alisto).';
+        mostrarOrden(null);
+        $('alError').innerHTML = '<span style="color:#198754">' + esc(msg) + '</span>';
+      } catch (e) { if (e.message !== 'sesion') $('oError').textContent = 'Sin conexión.'; }
+      finally { cargando(false); }
+    }
+
+    // ===================== SUPERVISOR: BODEGAS (para selects) =====================
+    async function cargarBodegasSelect() {
+      try {
+        const r = await llamar('bodegasListar');
+        if (r.ok) bodegasCache = r.lista;
+      } catch (e) {}
+      const opciones = '<option value="">Todas</option>' +
+        bodegasCache.map(b => `<option value="${esc(b.id)}">${esc(b.nombre)}</option>`).join('');
+      ['abBodega', 'rpBodega'].forEach(id => { const v = $(id).value; $(id).innerHTML = opciones; $(id).value = v || ''; });
+    }
+
+    // ===================== ABIERTOS =====================
+    async function cargarAbiertos() {
+      const div = $('abLista');
+      try {
+        const r = await llamar('abiertos', { bodega: $('abBodega').value });
+        if (!r.ok) { div.innerHTML = '<p class="error">' + esc(r.error) + '</p>'; return; }
+        if (!r.lista.length) { div.innerHTML = '<p class="ok-msg centro">No hay tiquetes abiertos.</p>'; return; }
+        div.innerHTML = '<table><thead><tr><th>Bodega</th><th>#</th><th>Técnico</th><th>UN</th><th>Estado</th><th>Alistador</th><th>Tipo</th><th>Solicitado</th><th>Min</th><th></th></tr></thead><tbody>' +
+          r.lista.map(t => {
+            const est = t.estado === 'ATENDIENDO' ? '<span class="badge b-azul">ATENDIENDO</span>' : '<span class="badge b-gris">EN ESPERA</span>';
+            const tipo = t.tipo === 'Normal' ? '<span class="badge b-verde">Normal</span>' : t.tipo === 'No Anticipado' ? '<span class="badge b-rojo">No Anticipado</span>' : '';
+            const min = t.minutos > 60 ? `<span class="atrasado">${t.minutos}</span>` : t.minutos;
+            return `<tr><td>${esc(t.bodega)}</td><td><b>${esc(t.numero)}</b></td><td>${esc(t.tecnico)}</td><td>${esc(t.unidad)}</td>
+                    <td>${est}</td><td>${esc(t.alistador)}</td><td>${tipo}</td><td>${esc(t.horaSolicitado)}</td><td>${min}</td>
+                    <td><button class="btn chico negro" onclick="abrirManual('${esc(t.codigo)}','${esc(t.numero)}','${esc(String(t.tecnico).replace(/'/g, ''))}')">Cerrar a mano</button></td></tr>`;
+          }).join('') + '</tbody></table>';
+      } catch (e) { if (e.message !== 'sesion') div.innerHTML = '<p class="error">Sin conexión.</p>'; }
+    }
+
+    function abrirManual(codigo, numero, tecnico) {
+      manualCodigo = codigo;
+      $('mdInfo').textContent = 'Tiquete #' + numero + ' — ' + tecnico;
+      $('mdTexto').value = ''; $('mdError').textContent = '';
+      mostrarEl('mdMotivo');
+      setTimeout(() => $('mdTexto').focus(), 50);
+    }
+    async function confirmarManual() {
+      const motivo = $('mdTexto').value.trim();
+      if (motivo.length < 5) { $('mdError').textContent = 'Escriba el motivo (mínimo 5 caracteres).'; return; }
+      cargando(true);
+      try {
+        const r = await llamar('cerrarManual', { codigo: manualCodigo, motivo });
+        if (!r.ok) { $('mdError').textContent = r.error; return; }
+        ocultar('mdMotivo'); cargarAbiertos();
+      } catch (e) { if (e.message !== 'sesion') $('mdError').textContent = 'Sin conexión.'; }
+      finally { cargando(false); }
+    }
+
+    // ===================== REPORTE =====================
+    function hoyISO() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function prepararReporte() {
+      if (!$('rpDesde').value) $('rpDesde').value = hoyISO();
+      if (!$('rpHasta').value) $('rpHasta').value = hoyISO();
+      cargarBodegasSelect();
+    }
+    async function descargarReporte() {
+      const msg = $('rpMsg');
+      msg.style.color = '#444'; msg.textContent = 'Consultando…';
+      $('rpBtn').disabled = true;
+      try {
+        const r = await llamar('reporte', { desde: $('rpDesde').value, hasta: $('rpHasta').value, bodega: $('rpBodega').value });
+        if (!r.ok) { msg.style.color = '#dc3545'; msg.textContent = '⚠ ' + r.error; return; }
+        msg.textContent = 'Armando el Excel…';
+        await armarExcel(r);
+        msg.style.color = '#198754'; msg.textContent = '✔ Descargado (' + r.filas.length + ' tiquetes).';
+      } catch (e) {
+        if (e.message !== 'sesion') { msg.style.color = '#dc3545'; msg.textContent = 'Error: ' + e.message; }
+      } finally { $('rpBtn').disabled = false; }
+    }
+    async function armarExcel(r) {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('Registros', { views: [{ state: 'frozen', ySplit: 1 }] });
+      const anchos = [12, 20, 22, 10, 26, 10, 15, 15, 15, 12, 12, 16, 22, 22, 40];
+      ws.columns = r.encabezados.map((h, i) => ({ header: h, width: anchos[i] || 14 }));
+      ws.getRow(1).eachCell(c => {
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
+        c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        c.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+      r.filas.forEach(f => {
+        const fila = f.slice();
+        [9, 10].forEach(i => { if (fila[i] !== '' && !isNaN(Number(fila[i]))) fila[i] = Number(fila[i]); });
+        const row = ws.addRow(fila);
+        row.eachCell({ includeEmpty: true }, (c, col) => { c.alignment = { horizontal: col === 15 ? 'left' : 'center', vertical: 'middle', wrapText: col === 15 }; });
+        if (f[11] === 'No Anticipado') { const c = row.getCell(12); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDC3545' } }; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; }
+        if (f[11] === 'Normal') { const c = row.getCell(12); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF198754' } }; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; }
+        if (f[12] === 'CERRADO MANUALMENTE') { const c = row.getCell(13); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF3CD' } }; c.font = { bold: true, color: { argb: 'FF664D03' } }; }
+      });
+      ws.autoFilter = { from: 'A1', to: 'O1' };
+      const buf = await wb.xlsx.writeBuffer();
+      const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = document.createElement('a'); a.href = url; a.download = r.nombreArchivo;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+    }
+
+    // ===================== USUARIOS =====================
+    async function cargarUsuarios() {
+      try {
+        const r = await llamar('usuariosListar');
+        if (!r.ok) { $('usLista').innerHTML = '<p class="error">' + esc(r.error) + '</p>'; return; }
+        usuariosCache = r.lista;
+        $('usLista').innerHTML = '<table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody>' +
+          r.lista.map((u, i) => `<tr><td>${esc(u.usuario)}</td><td>${esc(u.nombre)}</td><td>${u.rol === 'SUPERVISOR' ? '<span class="badge b-azul">Supervisor</span>' : 'Alistador'}</td>
+            <td>${u.activo ? '<span class="badge b-verde">Activo</span>' : '<span class="badge b-gris">Inactivo</span>'}</td>
+            <td><button class="btn chico" onclick="editarUsuario(${i})">Editar</button></td></tr>`).join('') + '</tbody></table>';
+      } catch (e) {}
+    }
+    function editarUsuario(i) {
+      const u = usuariosCache[i];
+      $('usTitulo').textContent = 'Editar: ' + u.usuario;
+      $('usUsuario').value = u.usuario; $('usUsuario').disabled = true;
+      $('usNombre').value = u.nombre; $('usRol').value = u.rol; $('usActivo').checked = u.activo;
+      $('usPin').value = ''; $('usPin').placeholder = 'Vacío = no cambiar'; $('usMsg').textContent = '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function limpiarUsuario() {
+      $('usTitulo').textContent = 'Nuevo usuario';
+      $('usUsuario').value = ''; $('usUsuario').disabled = false;
+      $('usNombre').value = ''; $('usRol').value = 'ALISTADOR'; $('usActivo').checked = true;
+      $('usPin').value = ''; $('usPin').placeholder = '4 números'; $('usMsg').textContent = '';
+    }
+    async function guardarUsuario() {
+      const msg = $('usMsg');
+      const datos = { usuario: $('usUsuario').value, nombre: $('usNombre').value, rol: $('usRol').value,
+                      activo: $('usActivo').checked, pin: $('usPin').value };
+      cargando(true);
+      try {
+        const r = await llamar('usuarioGuardar', datos);
+        if (!r.ok) { msg.className = 'error'; msg.textContent = r.error; return; }
+        limpiarUsuario();
+        msg.className = 'ok-msg'; msg.textContent = '✔ Guardado.';
+        cargarUsuarios();
+      } catch (e) { if (e.message !== 'sesion') { msg.className = 'error'; msg.textContent = 'Sin conexión.'; } }
+      finally { cargando(false); }
+    }
+
+    // ===================== BODEGAS =====================
+    function urlTecnico(id) { return new URL('tecnico.html?b=' + encodeURIComponent(id), location.href).href; }
+
+    async function cargarBodegas() {
+      try {
+        const r = await llamar('bodegasListar');
+        if (!r.ok) { $('boLista').innerHTML = '<p class="error">' + esc(r.error) + '</p>'; return; }
+        bodegasCache = r.lista;
+        $('boLista').innerHTML = '<table><thead><tr><th>ID</th><th>Nombre</th><th>Estado</th><th></th></tr></thead><tbody>' +
+          r.lista.map((b, i) => `<tr><td>${esc(b.id)}</td><td>${esc(b.nombre)}</td>
+            <td>${b.activa ? '<span class="badge b-verde">Activa</span>' : '<span class="badge b-gris">Inactiva</span>'}</td>
+            <td style="white-space:nowrap"><button class="btn chico" onclick="editarBodega(${i})">Editar</button>
+            <button class="btn chico verde" onclick="verQr(${i})">Ver QR</button></td></tr>`).join('') + '</tbody></table>';
+      } catch (e) {}
+    }
+    function editarBodega(i) {
+      const b = bodegasCache[i];
+      $('boTitulo').textContent = 'Editar: ' + b.id;
+      $('boId').value = b.id; $('boNombre').value = b.nombre; $('boActiva').checked = b.activa; $('boMsg').textContent = '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function limpiarBodega() {
+      $('boTitulo').textContent = 'Nueva bodega';
+      $('boId').value = ''; $('boNombre').value = ''; $('boActiva').checked = true; $('boMsg').textContent = '';
+    }
+    async function guardarBodega() {
+      const msg = $('boMsg');
+      cargando(true);
+      try {
+        const r = await llamar('bodegaGuardar', { id: $('boId').value, nombre: $('boNombre').value, activa: $('boActiva').checked });
+        if (!r.ok) { msg.className = 'error'; msg.textContent = r.error; return; }
+        limpiarBodega();
+        msg.className = 'ok-msg'; msg.textContent = '✔ Guardada (' + r.id + ').';
+        cargarBodegas();
+      } catch (e) { if (e.message !== 'sesion') { msg.className = 'error'; msg.textContent = 'Sin conexión.'; } }
+      finally { cargando(false); }
+    }
+    let qrActual = null;
+    function verQr(i) {
+      const b = bodegasCache[i];
+      qrActual = b;
+      const url = urlTecnico(b.id);
+      $('qrTitulo').textContent = b.nombre;
+      $('qrUrl').textContent = url;
+      $('qrBodega').innerHTML = '';
+      new QRCode($('qrBodega'), { text: url, width: 260, height: 260, correctLevel: QRCode.CorrectLevel.M });
+      mostrarEl('mdQr');
+    }
+    function imprimirQr() {
+      const canvas = $('qrBodega').querySelector('canvas');
+      const img = canvas ? canvas.toDataURL('image/png') : $('qrBodega').querySelector('img').src;
+      const w = window.open('', '_blank');
+      if (!w) { alert('Permita las ventanas emergentes para imprimir.'); return; }
+      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>QR ${esc(qrActual.nombre)}</title>
+        <style>body{font-family:Arial,sans-serif;text-align:center;padding:40px}h1{font-size:40px;margin:0}h2{font-size:26px;color:#1f4e78;margin:10px 0 30px}
+        img{width:420px;height:420px}p{font-size:22px}</style></head><body>
+        <h1>ATENCIÓN BODEGA</h1><h2>${esc(qrActual.nombre)}</h2><img src="${img}">
+        <p>📱 Escanee con la cámara de su celular<br>para solicitar su tiquete</p>
+        <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`);
+      w.document.close();
+    }
+
+    // ===================== INICIO =====================
+    S = leer('b_sesion');
+    if (S && S.sesion) abrirApp(); else mostrarLogin();
+
+  </script>
+</body>
+</html>
