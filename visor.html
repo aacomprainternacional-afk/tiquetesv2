@@ -67,12 +67,25 @@ function sonar(frecuencia, duracion) {
     header h1 { margin: 0; font-size: 3.4vh; letter-spacing: .1vw; }
     header .bod { font-size: 2.4vh; opacity: .9; }
     #reloj { font-size: 4vh; font-weight: 800; font-variant-numeric: tabular-nums; }
-    .columnas { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5vw; padding: 1.5vh 1.5vw; min-height: 0; }
+    .columnas { flex: 1; display: grid; grid-template-columns: 2fr 2fr 1.3fr; gap: 1.5vw; padding: 1.5vh 1.5vw; min-height: 0; }
     .col { display: flex; flex-direction: column; min-height: 0; }
     .col h2 { margin: 0 0 1.2vh; font-size: 3.6vh; text-align: center; padding: 1vh; border-radius: 1vh; letter-spacing: .15vw; }
     .col.espera h2 { background: #0d6efd; }
     .col.atencion h2 { background: #198754; }
-    .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(17vw, 1fr));
+    .col.casilleros h2 { background: #b8860b; font-size: 3vh; }
+    .lista { flex: 1; display: flex; flex-direction: column; gap: .8vh; overflow: hidden; }
+    .fila { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .4vh .6vw; background: #151f33;
+            border-left: .7vh solid #0d6efd; border-radius: 1vh; padding: .9vh .8vw; animation: entra .5s ease; }
+    .fila.listo { border-left-color: #ffc107; background: #2a2410; }
+    .fila.incompleto { border-left-color: #dc3545; background: #2e1216; }
+    .fila .ti { font-size: 2.7vh; font-weight: 900; white-space: nowrap; }
+    .fila .ti span { opacity: .8; font-weight: 700; }
+    .fila .te { grid-column: 1 / 2; font-size: 1.7vh; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ovalo { font-size: 1.6vh; font-weight: 900; padding: .4vh .8vw; border-radius: 99px; background: #0d6efd; white-space: nowrap; text-align: center; }
+    .fila.listo .ovalo { background: #ffc107; color: #222; }
+    .fila.incompleto .ovalo { background: #dc3545; }
+    .fila .tiempo { font-size: 2.1vh; font-weight: 800; margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+    .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(14vw, 1fr));
             grid-auto-rows: min-content; gap: 1.2vw; overflow: hidden; align-content: start; }
     .tq { background: #151f33; border: .6vh solid #0d6efd; border-radius: 1.4vh; padding: 1.2vh 1vw;
           text-align: center; animation: entra .5s ease; }
@@ -95,7 +108,7 @@ function sonar(frecuencia, duracion) {
              font-size: 4vh; padding: 5vw; background: #0b1220; }
     @keyframes entra { from { transform: scale(.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
     @media (orientation: portrait) {
-      .columnas { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      .columnas { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr .8fr; }
       .grid { grid-template-columns: repeat(auto-fill, minmax(28vw, 1fr)); }
     }
   </style>
@@ -108,6 +121,7 @@ function sonar(frecuencia, duracion) {
   <div class="columnas">
     <div class="col espera"><h2>EN ESPERA</h2><div class="grid" id="gEspera"></div></div>
     <div class="col atencion"><h2>EN ATENCIÓN</h2><div class="grid" id="gAtencion"></div></div>
+    <div class="col casilleros"><h2>CASILLEROS</h2><div class="lista" id="gCasilleros"></div></div>
   </div>
   <button id="pantallaCompleta" onclick="completa()">⛶ Pantalla completa</button>
   <div id="estado"></div>
@@ -128,10 +142,15 @@ function sonar(frecuencia, duracion) {
     }
 
     function pintar() {
-      const espera = lista.filter(t => t.estado === 'EN ESPERA').sort((a, b) => a.solicitado - b.solicitado);
-      const atencion = lista.filter(t => t.estado === 'ATENDIENDO').sort((a, b) => a.atencion - b.atencion);
+      const directos = lista.filter(t => t.modalidad !== 'Locker');
+      const espera = directos.filter(t => t.estado === 'EN ESPERA').sort((a, b) => a.solicitado - b.solicitado);
+      const atencion = directos.filter(t => t.estado === 'ATENDIENDO').sort((a, b) => a.atencion - b.atencion);
+      const orden = { 'INCOMPLETO': 0, 'LISTO': 1, 'ALISTANDO': 2 };
+      const casilleros = lista.filter(t => t.modalidad === 'Locker')
+        .sort((a, b) => (orden[a.estado] - orden[b.estado]) || (a.solicitado - b.solicitado));
       dibujar('gEspera', espera, 'Sin tiquetes en espera');
       dibujar('gAtencion', atencion, 'Nadie en atención');
+      dibujarCasilleros(casilleros);
       tic();
     }
 
@@ -153,6 +172,24 @@ function sonar(frecuencia, duracion) {
           '<div class="tiempo" data-desde="' + desde + '">00:00</div>' +
         '</div>';
       }).join('') + (items.length > MAX ? '<div class="mas">+ ' + (items.length - MAX) + ' más</div>' : '');
+    }
+
+    // Columna de casilleros: lista en filas
+    function dibujarCasilleros(items) {
+      const g = document.getElementById('gCasilleros');
+      if (!items.length) { g.innerHTML = '<div class="vacio" style="font-size:2.2vh">Sin pedidos en casillero</div>'; return; }
+      const MAXC = 14;
+      g.innerHTML = items.slice(0, MAXC).map(t => {
+        const clase = t.estado === 'LISTO' ? 'listo' : t.estado === 'INCOMPLETO' ? 'incompleto' : '';
+        const texto = t.estado === 'LISTO' ? 'LISTO' : t.estado === 'INCOMPLETO' ? 'INCOMPLETO' : 'ALISTANDO';
+        const desde = t.estado === 'LISTO' ? t.atencion : t.estado === 'INCOMPLETO' ? t.cierre : t.solicitado;
+        return '<div class="fila ' + clase + '">' +
+          '<div class="ti">#' + esc(t.numero) + ' <span>· Cajón ' + esc(t.casillero) + '</span></div>' +
+          '<div class="ovalo">' + texto + '</div>' +
+          '<div class="te">' + esc(t.tecnico) + '</div>' +
+          '<div class="tiempo" data-desde="' + desde + '">00:00</div>' +
+        '</div>';
+      }).join('') + (items.length > MAXC ? '<div class="mas">+ ' + (items.length - MAXC) + ' más</div>' : '');
     }
 
     // Actualiza los contadores y el reloj cada segundo (sin llamar al servidor)

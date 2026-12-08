@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Retiro de casillero</title>
+  <meta name="theme-color" content="#1f4e78">
+  <link rel="icon" href="icon-192.png">
+  <script>
+// =====================================================
+//  CONFIGURACIÓN: pegue aquí la URL /exec de su Apps Script
+// =====================================================
+const API_URL = 'https://script.google.com/macros/s/AKfycbzYnPsYVCnWcF_0NZHIQjAd4ohActiFA5jP99BMhXrXSLBrV-N9Crehbv-LPtBFsNcspw/exec';
+
+// Llama al Apps Script y devuelve la respuesta
+async function api(accion, datos) {
+  const cuerpo = Object.assign({ accion: accion }, datos || {});
+  const resp = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(cuerpo)
+  });
+  return resp.json();
+}
+
+// Guardar / leer datos en el teléfono sin que falle si el navegador lo bloquea
+const memoriaLocal = {};
+function guardar(clave, valor) {
+  memoriaLocal[clave] = valor;
+  try { localStorage.setItem(clave, JSON.stringify(valor)); } catch (e) {}
+}
+function leer(clave) {
+  try {
+    const v = localStorage.getItem(clave);
+    if (v !== null) return JSON.parse(v);
+  } catch (e) {}
+  return memoriaLocal[clave] === undefined ? null : memoriaLocal[clave];
+}
+function borrar(clave) {
+  delete memoriaLocal[clave];
+  try { localStorage.removeItem(clave); } catch (e) {}
+}
+
+function esc(t) {
+  return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function vibrar(patron) { try { if (navigator.vibrate) navigator.vibrate(patron); } catch (e) {} }
+
+function sonar(frecuencia, duracion) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = frecuencia || 1000;
+    o.connect(g); g.connect(ctx.destination); g.gain.value = 0.2;
+    o.start(); o.stop(ctx.currentTime + (duracion || 0.15));
+  } catch (e) {}
+}
+
+  </script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+    body { margin: 0; background: #f0f2f5; color: #1c1e21; min-height: 100vh; }
+    header { background: #1f4e78; color: #fff; text-align: center; padding: 14px 12px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header div { font-size: 14px; opacity: .9; margin-top: 3px; }
+    main { padding: 16px; max-width: 460px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 16px; padding: 20px; text-align: center; box-shadow: 0 4px 14px rgba(0,0,0,.08); margin-bottom: 14px; }
+    .cas { font-size: 15px; font-weight: 800; color: #666; } .cas b { display: block; font-size: 64px; color: #1c1e21; line-height: 1; }
+    .num { font-size: 24px; font-weight: 900; margin-top: 6px; }
+    .tec { font-size: 18px; font-weight: 800; text-transform: uppercase; margin-top: 6px; word-break: break-word; }
+    .sub { color: #666; font-size: 15px; }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 8px; color: #fff; font-weight: 800; font-size: 14px; margin-top: 8px; }
+    .b-verde { background: #198754; } .b-rojo { background: #dc3545; } .b-amarillo { background: #ffc107; color: #333; } .b-azul { background: #0d6efd; }
+    label { display: block; text-align: left; font-weight: 800; color: #1f4e78; margin: 12px 0 6px; font-size: 14px; }
+    input, textarea { width: 100%; padding: 14px; font-size: 18px; border: 2.5px solid #1f4e78; border-radius: 10px; outline: none; }
+    .btn { display: block; width: 100%; border: 0; border-radius: 14px; padding: 20px; font-size: 22px; font-weight: 900;
+           color: #fff; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,.15); margin-top: 12px; }
+    .btn:active { transform: scale(.98); } .btn:disabled { opacity: .5; }
+    .verde { background: #198754; } .rojo { background: #dc3545; } .gris { background: #6c757d; font-size: 17px; padding: 14px; }
+    .grande { min-height: 110px; }
+    .error { color: #dc3545; font-weight: bold; min-height: 22px; margin-top: 10px; }
+    .aviso { background: #fff3cd; color: #664d03; padding: 10px; border-radius: 10px; font-weight: 700; margin-top: 10px; }
+    .oculto { display: none !important; }
+    #final { position: fixed; inset: 0; color: #fff; display: flex; flex-direction: column; align-items: center;
+             justify-content: center; text-align: center; padding: 24px; z-index: 50; background: #198754; }
+    #final.rojo { background: #dc3545; }
+    #final .ico { font-size: 100px; line-height: 1; } #final h2 { font-size: 34px; margin: 10px 0; } #final p { font-size: 19px; margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <header><h1>RETIRO DE CASILLERO</h1><div id="hBodega">Cargando…</div></header>
+  <main>
+    <div id="cTiquete" class="card oculto">
+      <div class="cas">CASILLERO<b id="tCas"></b></div>
+      <div class="num">Tiquete #<span id="tNum"></span></div>
+      <div class="tec" id="tTec"></div>
+      <div class="sub" id="tUn"></div>
+      <div id="tTipo"></div>
+    </div>
+
+    <div id="cMensaje" class="card oculto"><p id="tMensaje" style="font-size:18px; font-weight:700; margin:0"></p></div>
+
+    <!-- Paso 1: nombre + completo / incompleto -->
+    <div id="cAcciones" class="card oculto">
+      <div id="avisoAlistando" class="aviso oculto">Bodega aún no lo marcó como listo. Si el pedido está en el casillero, puede retirarlo igual.</div>
+      <label for="inNombre">Su nombre</label>
+      <input id="inNombre" maxlength="60" autocomplete="off" placeholder="Nombre y apellido">
+      <div class="sub" style="margin-top:14px; font-weight:700">¿Cómo está el pedido?</div>
+      <button class="btn verde grande" onclick="enviar(true)">✔ PEDIDO COMPLETO</button>
+      <button class="btn rojo grande" onclick="mostrarFaltante()">✖ PEDIDO INCOMPLETO</button>
+      <div id="err1" class="error"></div>
+    </div>
+
+    <!-- Paso 2: faltante -->
+    <div id="cFaltante" class="card oculto">
+      <h3 style="margin-top:0; color:#dc3545">Pedido incompleto</h3>
+      <label for="inMov">Número de movimiento (recibo del cajón)</label>
+      <input id="inMov" maxlength="30" autocomplete="off" inputmode="numeric" placeholder="Ej.: 4500123456">
+      <label for="inFalt">¿Qué faltó?</label>
+      <textarea id="inFalt" rows="4" maxlength="300" placeholder="Ej.: 2 cerraduras eléctricas, 1 fuente"></textarea>
+      <button id="btnFalt" class="btn rojo" onclick="enviar(false)">REPORTAR FALTANTE</button>
+      <button class="btn gris" onclick="volver()">Volver</button>
+      <div id="err2" class="error"></div>
+    </div>
+  </main>
+
+  <div id="final" class="oculto">
+    <div class="ico" id="fIco">✔</div>
+    <h2 id="fTit"></h2>
+    <p id="fTxt1"></p>
+    <p id="fTxt2"></p>
+  </div>
+
+  <script>
+    const P = new URLSearchParams(location.search);
+    const CODIGO = P.get('c') || '', TOKEN = P.get('k') || '';
+    let enviando = false;
+    const $ = id => document.getElementById(id);
+    function ver(id, si) { $(id).classList.toggle('oculto', !si); }
+    function mensaje(txt) { $('tMensaje').textContent = txt; ver('cMensaje', true); }
+
+    async function iniciar() {
+      if (!CODIGO || !TOKEN) { $('hBodega').textContent = ''; mensaje('Escanee el código QR del tiquete del casillero.'); return; }
+      try {
+        const r = await api('retiroInfo', { codigo: CODIGO, token: TOKEN });
+        if (!r.ok) { $('hBodega').textContent = ''; mensaje('⚠ ' + r.error); return; }
+        $('hBodega').textContent = r.bodega;
+        $('tCas').textContent = r.casillero;
+        $('tNum').textContent = r.numero;
+        $('tTec').textContent = r.tecnico;
+        $('tUn').textContent = 'UN: ' + r.unidad;
+        $('tTipo').innerHTML = r.tipo ? '<span class="badge ' + (r.tipo === 'Normal' ? 'b-verde' : 'b-rojo') + '">' + esc(r.tipo.toUpperCase()) + '</span>' : '';
+        ver('cTiquete', true);
+
+        if (r.estado === 'LISTO' || r.estado === 'ALISTANDO') {
+          ver('avisoAlistando', r.estado === 'ALISTANDO');
+          $('inNombre').value = leer('ret_nombre') || '';
+          ver('cAcciones', true);
+        } else if (r.estado === 'CERRADO') {
+          mensaje('✔ Este pedido ya fue retirado' + (r.retiradoPor ? ' por ' + r.retiradoPor : '') + (r.horaCerrado ? ' a las ' + r.horaCerrado : '') + '.');
+        } else if (r.estado === 'INCOMPLETO') {
+          mensaje('⚠ Reportado INCOMPLETO por ' + r.retiradoPor + '. Faltó: ' + r.faltante + '. Pendiente de revisión del supervisor.');
+        } else {
+          mensaje('Este tiquete ya fue cerrado por el supervisor.');
+        }
+      } catch (e) {
+        $('hBodega').textContent = 'Sin conexión';
+        mensaje('No hay conexión. Revise el internet y vuelva a escanear.');
+      }
+    }
+
+    function nombreOk(errId) {
+      const n = $('inNombre').value.trim();
+      if (n.length < 3) { $(errId).textContent = 'Escriba su nombre.'; ver('cFaltante', false); ver('cAcciones', true); $('inNombre').focus(); return null; }
+      guardar('ret_nombre', n);
+      return n;
+    }
+
+    function mostrarFaltante() {
+      $('err1').textContent = '';
+      if (!nombreOk('err1')) return;
+      ver('cAcciones', false); ver('cFaltante', true);
+      setTimeout(() => $('inMov').focus(), 100);
+    }
+    function volver() { ver('cFaltante', false); ver('cAcciones', true); }
+
+    async function enviar(completo) {
+      if (enviando) return;
+      const errId = completo ? 'err1' : 'err2';
+      $(errId).textContent = '';
+      const nombre = nombreOk('err1');
+      if (!nombre) return;
+      const datos = { codigo: CODIGO, token: TOKEN, nombre: nombre, completo: completo };
+      if (!completo) {
+        datos.movimiento = $('inMov').value.trim();
+        datos.faltante = $('inFalt').value.trim();
+        if (!datos.movimiento) { $('err2').textContent = 'Escriba el número de movimiento.'; return; }
+        if (datos.faltante.length < 3) { $('err2').textContent = 'Escriba qué faltó.'; return; }
+      }
+      enviando = true;
+      document.querySelectorAll('.btn').forEach(b => b.disabled = true);
+      try {
+        const r = await api('retirar', datos);
+        if (!r.ok) { $(errId).textContent = r.error; return; }
+        vibrar(completo ? 200 : [200, 100, 200]);
+        const f = $('final');
+        f.className = completo ? '' : 'rojo';
+        $('fIco').textContent = completo ? '✔' : '⚠';
+        $('fTit').textContent = completo ? 'RETIRO COMPLETO' : 'FALTANTE REPORTADO';
+        $('fTxt1').textContent = 'Tiquete #' + r.numero + ' · Casillero ' + r.casillero;
+        $('fTxt2').textContent = completo ? 'Gracias, ' + nombre + '.' : 'El supervisor revisará el faltante.';
+      } catch (e) {
+        $(errId).textContent = 'Sin conexión. Intente de nuevo.';
+      } finally {
+        enviando = false;
+        document.querySelectorAll('.btn').forEach(b => b.disabled = false);
+      }
+    }
+
+    iniciar();
+  </script>
+</body>
+</html>

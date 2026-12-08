@@ -159,12 +159,13 @@ function sonar(frecuencia, duracion) {
       <div><div class="t" id="hdNombre"></div><div class="u" id="hdBodega"></div></div>
       <button onclick="salir()">Salir</button>
     </header>
-    <nav id="menu" class="oculto">
+    <nav id="menu">
       <button data-p="alistar" class="activo">Alistar</button>
-      <button data-p="abiertos">Abiertos</button>
-      <button data-p="reporte">Reporte</button>
-      <button data-p="usuarios">Usuarios</button>
-      <button data-p="bodegas">Bodegas</button>
+      <button data-p="casillero">Casillero</button>
+      <button data-p="abiertos" class="sup">Abiertos</button>
+      <button data-p="reporte" class="sup">Reporte</button>
+      <button data-p="usuarios" class="sup">Usuarios</button>
+      <button data-p="bodegas" class="sup">Bodegas</button>
     </nav>
 
     <main>
@@ -202,6 +203,32 @@ function sonar(frecuencia, duracion) {
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- ---------- CASILLERO ---------- -->
+      <section id="p-casillero" class="oculto">
+        <div class="card">
+          <h3 style="margin-top:0">Nuevo tiquete de casillero</h3>
+          <label for="csTecnico">Técnico</label>
+          <input id="csTecnico" list="csListaTec" maxlength="60" autocomplete="off" placeholder="Nombre del técnico">
+          <datalist id="csListaTec"></datalist>
+          <div class="fila-form">
+            <div><label for="csUnidad">Unidad (UN)</label>
+              <input id="csUnidad" list="csListaUn" maxlength="30" autocomplete="off" placeholder="Ej.: PVT" style="text-transform:uppercase">
+              <datalist id="csListaUn"></datalist></div>
+            <div><label for="csCasillero">Casillero</label>
+              <input id="csCasillero" type="number" inputmode="numeric" min="1" max="99" placeholder="Ej.: 16"></div>
+          </div>
+          <label>Tipo</label>
+          <div class="dos" style="margin:4px 0 12px">
+            <button id="csNormal" class="btn verde tipo-btn" style="min-height:70px" onclick="csTipo('Normal')">NORMAL</button>
+            <button id="csNoAnt" class="btn rojo tipo-btn" style="min-height:70px" onclick="csTipo('No Anticipado')">NO ANTICIPADO</button>
+          </div>
+          <div id="csMsg" class="error"></div>
+          <button id="csBtn" class="btn" onclick="crearCasillero()">🖨 IMPRIMIR TIQUETE</button>
+          <button id="csReimprimir" class="btn gris oculto" style="margin-top:10px" onclick="reimprimir()">Reimprimir último</button>
+        </div>
+        <div id="qrTemp" style="display:none"></div>
       </section>
 
       <!-- ---------- ABIERTOS ---------- -->
@@ -369,7 +396,7 @@ function sonar(frecuencia, duracion) {
       ocultar('vistaLogin'); mostrarEl('vistaApp');
       $('hdNombre').textContent = S.nombre;
       $('hdBodega').textContent = S.bodegaNombre + (S.rol === 'SUPERVISOR' ? ' · Supervisor' : '');
-      $('menu').classList.toggle('oculto', S.rol !== 'SUPERVISOR');
+      document.querySelectorAll('#menu .sup').forEach(b => b.classList.toggle('oculto', S.rol !== 'SUPERVISOR'));
       irA('alistar');
       // ¿Tenía una orden abierta?
       try {
@@ -381,11 +408,12 @@ function sonar(frecuencia, duracion) {
     document.querySelectorAll('#menu button').forEach(b => b.addEventListener('click', () => irA(b.dataset.p)));
     function irA(p) {
       document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('activo', b.dataset.p === p));
-      ['alistar', 'abiertos', 'reporte', 'usuarios', 'bodegas'].forEach(x => $('p-' + x).classList.toggle('oculto', x !== p));
+      ['alistar', 'casillero', 'abiertos', 'reporte', 'usuarios', 'bodegas'].forEach(x => $('p-' + x).classList.toggle('oculto', x !== p));
       if (p !== 'alistar') cerrarCamara();
       clearInterval(relojAbiertos);
       if (p === 'abiertos') { cargarBodegasSelect().then(cargarAbiertos); relojAbiertos = setInterval(cargarAbiertos, 30000); }
       if (p === 'reporte') prepararReporte();
+      if (p === 'casillero') prepararCasillero();
       if (p === 'usuarios') cargarUsuarios();
       if (p === 'bodegas') cargarBodegas();
     }
@@ -412,19 +440,60 @@ function sonar(frecuencia, duracion) {
       ocultar('reader'); mostrarEl('btnEscanear'); ocultar('btnCancelarCam');
     }
 
-    async function atender(codigo) {
-      codigo = String(codigo || '').trim().toUpperCase();
-      if (!codigo) return;
-      $('alError').textContent = '';
-      cargando(true);
-      try {
-        const r = await llamar('atender', { codigo });
-        if (!r.ok) { $('alError').textContent = '⚠ ' + r.error; vibrar([80, 60, 80]); return; }
-        $('inCodigo').value = '';
-        mostrarOrden(r);
-      } catch (e) {
-        if (e.message !== 'sesion') $('alError').textContent = 'Sin conexión. Intente de nuevo.';
-      } finally { cargando(false); }
+    // Cola: los envíos al servidor salen uno detrás del otro, en orden
+    let cola = Promise.resolve();
+    function enCola(fn) { const p = cola.then(fn, fn); cola = p.catch(() => {}); return p; }
+
+    function mostrarAviso(txt, color) {
+      $('alError').innerHTML = txt ? '<span style="color:' + color + '">' + esc(txt) + '</span>' : '';
+    }
+
+    // Lee lo que trae el QR: link de casillero  o  "código|número|nombre" del técnico
+    function interpretar(texto) {
+      texto = String(texto || '').trim();
+      try { const u = new URL(texto); const c = u.searchParams.get('c'); if (c) return { codigo: c.toUpperCase(), locker: true }; } catch (e) {}
+      const p = texto.split('|');
+      return { codigo: p[0].trim().toUpperCase(), numero: (p[1] || '').trim(), tecnico: p.slice(2).join('|').trim(), locker: false };
+    }
+
+    function atender(texto) {
+      const q = interpretar(texto);
+      if (!q.codigo) return;
+      mostrarAviso('');
+      if (orden) { mostrarAviso('⚠ Primero cierre la orden actual (#' + orden.numero + ' de ' + orden.tecnico + ').', '#dc3545'); vibrar([80, 60, 80]); return; }
+      $('inCodigo').value = '';
+
+      if (q.locker) {                                  // tiquete de casillero: queda LISTO de una vez
+        mostrarAviso('⏳ Marcando casillero como listo…', '#444');
+        enCola(async () => {
+          try {
+            const r = await llamar('atender', { codigo: q.codigo });
+            if (!r.ok) { mostrarAviso('⚠ ' + r.error, '#dc3545'); vibrar([80, 60, 80]); return; }
+            mostrarAviso('✔ Tiquete #' + r.numero + ' · Casillero ' + r.casillero + ' LISTO (' + r.tecnico + ')', '#198754');
+            vibrar(150);
+          } catch (e) { if (e.message !== 'sesion') mostrarAviso('⚠ Sin conexión. Escanee de nuevo.', '#dc3545'); }
+        });
+        return;
+      }
+
+      // Entrega directa: se muestra al instante y se confirma por detrás
+      mostrarOrden({ codigo: q.codigo, numero: q.numero || '…', tecnico: q.tecnico || 'Confirmando…', unidad: '…',
+                     tipo: '', horaSolicitado: '', horaAtencion: '', pendiente: true });
+      enCola(async () => {
+        try {
+          const r = await llamar('atender', { codigo: q.codigo });
+          if (!r.ok) { if (orden && orden.codigo === q.codigo) mostrarOrden(null); mostrarAviso('⚠ ' + r.error, '#dc3545'); vibrar([80, 60, 80]); return; }
+          if (r.modalidad === 'Locker') {                // digitaron a mano un código de casillero
+            if (orden && orden.codigo === q.codigo) mostrarOrden(null);
+            mostrarAviso('✔ Tiquete #' + r.numero + ' · Casillero ' + r.casillero + ' LISTO (' + r.tecnico + ')', '#198754');
+            return;
+          }
+          if (orden && orden.codigo === r.codigo) { r.tipo = orden.tipo || r.tipo; mostrarOrden(r); }
+        } catch (e) {
+          if (orden && orden.codigo === q.codigo) mostrarOrden(null);
+          if (e.message !== 'sesion') mostrarAviso('⚠ Sin conexión. Escanee de nuevo.', '#dc3545');
+        }
+      });
     }
 
     function mostrarOrden(o) {
@@ -434,7 +503,8 @@ function sonar(frecuencia, duracion) {
       $('oTecnico').textContent = o.tecnico;
       $('oNumero').textContent = o.numero;
       $('oUnidad').textContent = o.unidad;
-      $('oHoras').textContent = 'Solicitado ' + o.horaSolicitado + (o.horaAtencion ? ' · Atención ' + o.horaAtencion : '');
+      $('oHoras').textContent = o.pendiente ? 'Confirmando con el servidor…'
+        : 'Solicitado ' + o.horaSolicitado + (o.horaAtencion ? ' · Atención ' + o.horaAtencion : '');
       $('oError').textContent = '';
       const clase = o.tipo === 'Normal' ? 'normal' : o.tipo === 'No Anticipado' ? 'noant' : '';
       $('orden').className = 'card ' + clase;
@@ -444,29 +514,138 @@ function sonar(frecuencia, duracion) {
       $('btnCerrar').disabled = !o.tipo;
     }
 
-    async function elegirTipo(tipo) {
+    function elegirTipo(tipo) {
       if (!orden) return;
-      cargando(true);
-      try {
-        const r = await llamar('elegirTipo', { codigo: orden.codigo, tipo });
-        if (!r.ok) { $('oError').textContent = r.error; return; }
-        mostrarOrden(r);
-      } catch (e) { if (e.message !== 'sesion') $('oError').textContent = 'Sin conexión.'; }
-      finally { cargando(false); }
+      const previo = orden.tipo, codigo = orden.codigo;
+      orden.tipo = tipo; mostrarOrden(orden);            // cambia al instante
+      enCola(async () => {
+        try {
+          const r = await llamar('elegirTipo', { codigo, tipo });
+          if (!r.ok && orden && orden.codigo === codigo) { orden.tipo = previo; mostrarOrden(orden); $('oError').textContent = r.error; }
+        } catch (e) {
+          if (orden && orden.codigo === codigo) {
+            orden.tipo = previo; mostrarOrden(orden);
+            if (e.message !== 'sesion') $('oError').textContent = 'Sin conexión. Toque el tipo de nuevo.';
+          }
+        }
+      });
     }
 
-    async function cerrarOrden() {
-      if (!orden) return;
-      cargando(true);
+    function cerrarOrden() {
+      if (!orden || !orden.tipo) return;
+      const o = Object.assign({}, orden);
+      mostrarOrden(null);                                // pantalla lista al instante
+      vibrar(200); sonar(1000, .2);
+      mostrarAviso('⏳ Cerrando orden #' + o.numero + ' de ' + o.tecnico + '…', '#444');
+      enCola(async () => {
+        try {
+          const r = await llamar('cerrar', { codigo: o.codigo });
+          if (!r.ok) { if (!orden) { mostrarOrden(o); $('oError').textContent = r.error; } mostrarAviso(''); return; }
+          mostrarAviso('✔ Orden #' + r.numero + ' de ' + r.tecnico + ' cerrada (' + r.alisto + ' min de alisto).', '#198754');
+        } catch (e) {
+          if (e.message !== 'sesion' && !orden) { mostrarOrden(o); $('oError').textContent = 'Sin conexión. Toque CERRAR de nuevo.'; mostrarAviso(''); }
+        }
+      });
+    }
+
+    // ===================== CASILLERO (PC) =====================
+    let csTipoSel = '';
+    let ultimoCasillero = null;
+    let sugCargadas = false;
+
+    function prepararCasillero() {
+      cargarSugerenciasCs();
+      setTimeout(() => $('csTecnico').focus(), 100);
+    }
+    async function cargarSugerenciasCs() {
+      if (sugCargadas) return;
       try {
-        const r = await llamar('cerrar', { codigo: orden.codigo });
-        if (!r.ok) { $('oError').textContent = r.error; return; }
-        vibrar(200); sonar(1000, .2);
-        const msg = '✔ Orden #' + r.numero + ' de ' + r.tecnico + ' cerrada (' + r.alisto + ' min de alisto).';
-        mostrarOrden(null);
-        $('alError').innerHTML = '<span style="color:#198754">' + esc(msg) + '</span>';
-      } catch (e) { if (e.message !== 'sesion') $('oError').textContent = 'Sin conexión.'; }
-      finally { cargando(false); }
+        const r = await api('sugerencias');
+        if (!r.ok) return;
+        sugCargadas = true;
+        $('csListaTec').innerHTML = r.tecnicos.map(n => '<option value="' + esc(n) + '">').join('');
+        $('csListaUn').innerHTML = r.unidades.map(n => '<option value="' + esc(n) + '">').join('');
+      } catch (e) {}
+    }
+    function csTipo(t) {
+      csTipoSel = t;
+      $('csNormal').classList.toggle('sel', t === 'Normal');
+      $('csNoAnt').classList.toggle('sel', t === 'No Anticipado');
+    }
+
+    async function crearCasillero() {
+      const tecnico = $('csTecnico').value.trim();
+      const unidad = $('csUnidad').value.trim().toUpperCase();
+      const n = parseInt($('csCasillero').value, 10);
+      const msg = $('csMsg');
+      msg.className = 'error';
+      if (!tecnico) { msg.textContent = 'Escriba el técnico.'; return; }
+      if (!unidad) { msg.textContent = 'Escriba la unidad (UN).'; return; }
+      if (!(n >= 1 && n <= 99)) { msg.textContent = 'El casillero es un número del 1 al 99.'; return; }
+      if (!csTipoSel) { msg.textContent = 'Elija NORMAL o NO ANTICIPADO.'; return; }
+
+      // La ventana de impresión se abre YA; si se abre después, el navegador la bloquea
+      const win = window.open('', 'TiqueteCasillero', 'width=320,height=560');
+      if (win) win.document.write('<p style="font-family:Arial;text-align:center;margin-top:40px">Generando tiquete…</p>');
+      $('csBtn').disabled = true; msg.textContent = '';
+      try {
+        const r = await llamar('crearCasillero', { tecnico, unidad, casillero: n, tipo: csTipoSel });
+        if (!r.ok) { if (win) win.close(); msg.textContent = r.error; return; }
+        ultimoCasillero = r;
+        mostrarEl('csReimprimir');
+        imprimirCasillero(r, win);
+        msg.className = 'ok-msg';
+        msg.textContent = '✔ Tiquete #' + r.numero + ' · Casillero ' + r.casillero + ' enviado a imprimir.';
+        $('csTecnico').value = ''; $('csUnidad').value = ''; $('csCasillero').value = ''; csTipo('');
+        $('csTecnico').focus();
+      } catch (e) {
+        if (win) win.close();
+        if (e.message !== 'sesion') msg.textContent = 'Sin conexión. Intente de nuevo.';
+      } finally { $('csBtn').disabled = false; }
+    }
+
+    function reimprimir() { if (ultimoCasillero) imprimirCasillero(ultimoCasillero, null); }
+
+    function imprimirCasillero(d, win) {
+      const url = new URL('retiro.html?c=' + encodeURIComponent(d.codigo) + '&k=' + encodeURIComponent(d.token), location.href).href;
+      const tmp = $('qrTemp');
+      tmp.innerHTML = '';
+      new QRCode(tmp, { text: url, width: 300, height: 300, correctLevel: QRCode.CorrectLevel.M });
+      const canvas = tmp.querySelector('canvas');
+      const img = canvas ? canvas.toDataURL('image/png') : tmp.querySelector('img').src;
+      if (!win || win.closed) win = window.open('', 'TiqueteCasillero', 'width=320,height=560');
+      if (!win) { alert('Permita las ventanas emergentes para imprimir el tiquete.'); return; }
+      const noAnt = d.tipo === 'No Anticipado';
+      win.document.open();
+      win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Tiquete #${esc(d.numero)}</title>
+<style>
+  @page { size: 72mm auto; margin: 0; }
+  * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+  html, body { width: 72mm; margin: 0; padding: 0; background: #fff; color: #000; }
+  .t { width: 72mm; padding: 2mm 3mm 4mm; text-align: center; }
+  .rib { background: #000; color: #fff; font-size: 16px; font-weight: 900; padding: 6px 4px; margin-bottom: 6px;
+         letter-spacing: 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .tit { font-size: 15px; font-weight: 900; border-bottom: 2px solid #000; padding-bottom: 4px; margin-bottom: 6px; }
+  .cas { font-size: 16px; font-weight: 900; } .cas b { display: block; font-size: 54px; line-height: 1; }
+  .num { font-size: 26px; font-weight: 900; margin: 6px 0 2px; }
+  .f { font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+  .tec { font-size: 14px; font-weight: 800; text-transform: uppercase; word-break: break-word; margin-bottom: 3px; }
+  img { width: 50mm; height: 50mm; margin-top: 4px; }
+  .pie { font-size: 11px; font-weight: 700; }
+</style></head><body><div class="t">
+  ${noAnt ? '<div class="rib">NO ANTICIPADO</div>' : ''}
+  <div class="tit">ATENCIÓN BODEGA · CASILLERO</div>
+  <div class="cas">CASILLERO<b>${esc(d.casillero)}</b></div>
+  <div class="num">Tiquete #${esc(d.numero)}</div>
+  <div class="f">${esc(d.fecha)} | ${esc(d.hora)}</div>
+  <div class="tec">Técnico: ${esc(d.tecnico)}</div>
+  <div class="tec">UN: ${esc(d.unidad)}</div>
+  <img src="${img}">
+  <div class="pie">Escanee con la cámara del celular al retirar</div>
+</div>
+<script>window.onload = function () { setTimeout(function () { window.print(); setTimeout(function () { window.close(); }, 500); }, 250); };<\/script>
+</body></html>`);
+      win.document.close();
     }
 
     // ===================== SUPERVISOR: BODEGAS (para selects) =====================
@@ -487,13 +666,17 @@ function sonar(frecuencia, duracion) {
         const r = await llamar('abiertos', { bodega: $('abBodega').value });
         if (!r.ok) { div.innerHTML = '<p class="error">' + esc(r.error) + '</p>'; return; }
         if (!r.lista.length) { div.innerHTML = '<p class="ok-msg centro">No hay tiquetes abiertos.</p>'; return; }
-        div.innerHTML = '<table><thead><tr><th>Bodega</th><th>#</th><th>Técnico</th><th>UN</th><th>Estado</th><th>Alistador</th><th>Tipo</th><th>Solicitado</th><th>Min</th><th></th></tr></thead><tbody>' +
+        const badges = { 'EN ESPERA': 'b-gris', 'ATENDIENDO': 'b-azul', 'ALISTANDO': 'b-azul', 'LISTO': 'b-amarillo', 'INCOMPLETO': 'b-rojo' };
+        div.innerHTML = '<table><thead><tr><th>Bodega</th><th>#</th><th>Técnico</th><th>UN</th><th>Modalidad</th><th>Estado</th><th>Alistador</th><th>Tipo</th><th>Creado</th><th>Min</th><th>Detalle</th><th></th></tr></thead><tbody>' +
           r.lista.map(t => {
-            const est = t.estado === 'ATENDIENDO' ? '<span class="badge b-azul">ATENDIENDO</span>' : '<span class="badge b-gris">EN ESPERA</span>';
+            const est = '<span class="badge ' + (badges[t.estado] || 'b-gris') + '">' + esc(t.estado) + '</span>';
             const tipo = t.tipo === 'Normal' ? '<span class="badge b-verde">Normal</span>' : t.tipo === 'No Anticipado' ? '<span class="badge b-rojo">No Anticipado</span>' : '';
             const min = t.minutos > 60 ? `<span class="atrasado">${t.minutos}</span>` : t.minutos;
+            const mod = t.modalidad === 'Locker' ? 'Casillero <b>' + esc(t.casillero) + '</b>' : 'Directa';
+            const det = t.estado === 'INCOMPLETO' ? 'Mov. ' + esc(t.movimiento) + ': ' + esc(t.faltante) + ' (' + esc(t.retiradoPor) + ')' : '';
             return `<tr><td>${esc(t.bodega)}</td><td><b>${esc(t.numero)}</b></td><td>${esc(t.tecnico)}</td><td>${esc(t.unidad)}</td>
-                    <td>${est}</td><td>${esc(t.alistador)}</td><td>${tipo}</td><td>${esc(t.horaSolicitado)}</td><td>${min}</td>
+                    <td>${mod}</td><td>${est}</td><td>${esc(t.alistador)}</td><td>${tipo}</td><td>${esc(t.horaSolicitado)}</td><td>${min}</td>
+                    <td style="text-align:left; max-width:240px">${det}</td>
                     <td><button class="btn chico negro" onclick="abrirManual('${esc(t.codigo)}','${esc(t.numero)}','${esc(String(t.tecnico).replace(/'/g, ''))}')">Cerrar a mano</button></td></tr>`;
           }).join('') + '</tbody></table>';
       } catch (e) { if (e.message !== 'sesion') div.innerHTML = '<p class="error">Sin conexión.</p>'; }
@@ -545,23 +728,29 @@ function sonar(frecuencia, duracion) {
     async function armarExcel(r) {
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('Registros', { views: [{ state: 'frozen', ySplit: 1 }] });
-      const anchos = [12, 20, 22, 10, 26, 10, 15, 15, 15, 12, 12, 16, 22, 22, 40];
+      const anchos = [12, 20, 22, 10, 26, 10, 15, 15, 15, 13, 13, 16, 22, 22, 40, 16, 11, 16, 40, 22];
       ws.columns = r.encabezados.map((h, i) => ({ header: h, width: anchos[i] || 14 }));
       ws.getRow(1).eachCell(c => {
         c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
         c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-        c.alignment = { horizontal: 'center', vertical: 'middle' };
+        c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
       });
+      const pintar = (cell, fondo, letra) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fondo } }; cell.font = { bold: true, color: { argb: letra } }; };
       r.filas.forEach(f => {
         const fila = f.slice();
         [9, 10].forEach(i => { if (fila[i] !== '' && !isNaN(Number(fila[i]))) fila[i] = Number(fila[i]); });
         const row = ws.addRow(fila);
-        row.eachCell({ includeEmpty: true }, (c, col) => { c.alignment = { horizontal: col === 15 ? 'left' : 'center', vertical: 'middle', wrapText: col === 15 }; });
-        if (f[11] === 'No Anticipado') { const c = row.getCell(12); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDC3545' } }; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; }
-        if (f[11] === 'Normal') { const c = row.getCell(12); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF198754' } }; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; }
-        if (f[12] === 'CERRADO MANUALMENTE') { const c = row.getCell(13); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF3CD' } }; c.font = { bold: true, color: { argb: 'FF664D03' } }; }
+        row.eachCell({ includeEmpty: true }, (c, col) => {
+          const largo = col === 15 || col === 19;
+          c.alignment = { horizontal: largo ? 'left' : 'center', vertical: 'middle', wrapText: largo };
+        });
+        if (f[11] === 'No Anticipado') pintar(row.getCell(12), 'FFDC3545', 'FFFFFFFF');
+        if (f[11] === 'Normal') pintar(row.getCell(12), 'FF198754', 'FFFFFFFF');
+        if (f[12] === 'CERRADO MANUALMENTE') pintar(row.getCell(13), 'FFFFF3CD', 'FF664D03');
+        if (f[12] === 'INCOMPLETO') pintar(row.getCell(13), 'FFDC3545', 'FFFFFFFF');
+        if (f[12] === 'LISTO') pintar(row.getCell(13), 'FFFFC107', 'FF333333');
       });
-      ws.autoFilter = { from: 'A1', to: 'O1' };
+      ws.autoFilter = { from: 'A1', to: 'T1' };
       const buf = await wb.xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const a = document.createElement('a'); a.href = url; a.download = r.nombreArchivo;

@@ -258,7 +258,7 @@ function sonar(frecuencia, duracion) {
       document.getElementById('tHora').textContent = 'Solicitado: ' + (tiquete.horaSolicitado || '');
       const qr = document.getElementById('qr');
       qr.innerHTML = '';
-      new QRCode(qr, { text: tiquete.codigo, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M });
+      new QRCode(qr, { text: tiquete.codigo + '|' + tiquete.numero + '|' + tiquete.tecnico, width: 240, height: 240, correctLevel: QRCode.CorrectLevel.M });
       mostrar('vistaTiquete');
       mantenerPantalla();
     }
@@ -314,7 +314,7 @@ function sonar(frecuencia, duracion) {
         programar();   // sin internet: sigue intentando
       }
     }
-    function programar() { clearTimeout(reloj); reloj = setTimeout(consultar, 4000); }
+    function programar() { clearTimeout(reloj); reloj = setTimeout(consultar, document.visibilityState === 'visible' ? 2000 : 6000); }
     function detener() {
       clearTimeout(reloj); reloj = null;
       document.getElementById('lista').classList.remove('oculto');
